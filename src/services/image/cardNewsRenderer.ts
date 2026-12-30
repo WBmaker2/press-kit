@@ -2,6 +2,7 @@ import type {
   AuditedPhoto,
   CardNewsRatio,
   CardNewsTheme,
+  CardSlideOverride,
   PressKitPackage,
   SchoolPressProfile,
 } from '../../types/pressKit';
@@ -11,23 +12,25 @@ export interface RenderedCardSlide {
   index: number;
   label: string;
   fileName: string;
+  defaultTitle: string;
+  defaultBody: string;
+  defaultPhotoIndex: number;
   dataUrl: string;
 }
 
-const THEME_PALETTES: Record<
-  CardNewsTheme,
-  {
-    name: string;
-    bg: string;
-    surface: string;
-    primary: string;
-    accent: string;
-    text: string;
-    muted: string;
-    badgeBg: string;
-    badgeText: string;
-  }
-> = {
+interface ThemePalette {
+  name: string;
+  bg: string;
+  surface: string;
+  primary: string;
+  accent: string;
+  text: string;
+  muted: string;
+  badgeBg: string;
+  badgeText: string;
+}
+
+const BASE_THEME_PALETTES: Record<Exclude<CardNewsTheme, 'custom-brand'>, ThemePalette> = {
   editorial: {
     name: '에디토리얼 페이퍼',
     bg: '#F6F5F0',
@@ -63,10 +66,28 @@ const THEME_PALETTES: Record<
   },
 };
 
-export const CARD_NEWS_THEMES = Object.entries(THEME_PALETTES).map(([id, p]) => ({
-  id: id as CardNewsTheme,
-  name: p.name,
-}));
+export const CARD_NEWS_THEMES: Array<{ id: CardNewsTheme; name: string }> = [
+  { id: 'editorial', name: '에디토리얼' },
+  { id: 'eco-green', name: '생태 그린' },
+  { id: 'school-navy', name: '스쿨 네이비' },
+  { id: 'custom-brand', name: '우리학교 브랜드' },
+];
+
+function buildThemePalette(theme: CardNewsTheme, brandColor?: string): ThemePalette {
+  if (theme !== 'custom-brand') return BASE_THEME_PALETTES[theme];
+  const primary = /^#[0-9A-Fa-f]{6}$/.test(brandColor ?? '') ? brandColor! : '#1E3A5F';
+  return {
+    name: '우리학교 브랜드',
+    bg: '#FAF9F6',
+    surface: '#FFFFFF',
+    primary,
+    accent: primary,
+    text: '#1A1D23',
+    muted: '#4B5563',
+    badgeBg: `${primary}1A`,
+    badgeText: primary,
+  };
+}
 
 function wrapKoreanLines(
   ctx: CanvasRenderingContext2D,
@@ -136,7 +157,7 @@ function drawCoverImage(
 
 /**
  * Renders 4 high-resolution school SNS Card News slides (1080x1350 or 1080x1080) locally on HTML5 Canvas.
- * Zero extra API cost; always uses privacy-redacted safe photos.
+ * Supports school emblem logo overlay, custom brand color theme, and per-slide title/body/photo overrides.
  */
 export async function renderCardNewsSlides(
   profile: SchoolPressProfile,
@@ -144,17 +165,27 @@ export async function renderCardNewsSlides(
   photos: AuditedPhoto[],
   theme: CardNewsTheme = 'editorial',
   ratio: CardNewsRatio = '4:5',
+  overrides: Record<number, CardSlideOverride> = {},
 ): Promise<RenderedCardSlide[]> {
   const width = 1080;
   const height = ratio === '4:5' ? 1350 : 1080;
-  const palette = THEME_PALETTES[theme];
+  const palette = buildThemePalette(theme, profile.brandColor);
 
   const loadedPhotos: HTMLImageElement[] = [];
-  for (const photo of photos.slice(0, 3)) {
+  for (const photo of photos) {
     try {
       loadedPhotos.push(await loadImageElement(photo.safeDataUrl));
     } catch {
       // Skip unreadable image
+    }
+  }
+
+  let logoImg: HTMLImageElement | null = null;
+  if (profile.logoDataUrl) {
+    try {
+      logoImg = await loadImageElement(profile.logoDataUrl);
+    } catch {
+      logoImg = null;
     }
   }
 
@@ -171,29 +202,37 @@ export async function renderCardNewsSlides(
   };
 
   const drawHeaderFooter = (ctx: CanvasRenderingContext2D, pageNum: number, total: number) => {
-    // Top accent bar
     ctx.fillStyle = palette.primary;
     ctx.fillRect(0, 0, width, 16);
 
-    // School badge pill
+    const badgeX = logoImg ? 136 : 72;
+    if (logoImg) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(96, 88, 28, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.clip();
+      ctx.drawImage(logoImg, 70, 62, 52, 52);
+      ctx.restore();
+    }
+
     ctx.fillStyle = palette.badgeBg;
     ctx.beginPath();
-    ctx.roundRect(72, 62, 340, 52, 26);
+    ctx.roundRect(badgeX, 62, 340, 52, 26);
     ctx.fill();
 
     ctx.fillStyle = palette.badgeText;
     ctx.font = '700 26px "Noto Sans KR", sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${profile.schoolName} 소식`, 100, 88);
+    ctx.fillText(`${profile.schoolName} 소식`, badgeX + 26, 88);
 
-    // Page counter
     ctx.fillStyle = palette.muted;
     ctx.font = '700 26px "Noto Sans KR", sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(`0${pageNum} / 0${total}`, width - 72, 88);
     ctx.textAlign = 'left';
 
-    // Footer bar
     ctx.fillStyle = palette.muted;
     ctx.font = '500 22px "Noto Sans KR", sans-serif';
     ctx.fillText(`${profile.educationOffice} · ${profile.schoolName}`, 72, height - 54);
@@ -204,15 +243,21 @@ export async function renderCardNewsSlides(
 
   const totalSlides = 4;
 
-  // Slide 1: Cover Card
+  // Slide 1: Cover
   {
+    const ov = overrides[1] ?? {};
+    const defaultTitle = pressKit.pressRelease.headline;
+    const defaultBody = pressKit.pressRelease.subheadline;
+    const defaultPhotoIndex = 0;
+    const chosenPhoto = loadedPhotos[ov.photoIndex ?? defaultPhotoIndex] ?? loadedPhotos[0];
+
     const { canvas, ctx } = createSlideCanvas();
     drawHeaderFooter(ctx, 1, totalSlides);
 
     const imgTop = 152;
     const imgHeight = ratio === '4:5' ? 560 : 410;
-    if (loadedPhotos[0]) {
-      drawCoverImage(ctx, loadedPhotos[0], 72, imgTop, width - 144, imgHeight, 28);
+    if (chosenPhoto) {
+      drawCoverImage(ctx, chosenPhoto, 72, imgTop, width - 144, imgHeight, 28);
     } else {
       ctx.fillStyle = palette.surface;
       ctx.beginPath();
@@ -223,55 +268,54 @@ export async function renderCardNewsSlides(
     const titleY = imgTop + imgHeight + 70;
     ctx.fillStyle = palette.text;
     ctx.font = '900 54px "Noto Serif KR", "Noto Sans KR", serif';
-    const titleLines = wrapKoreanLines(ctx, pressKit.pressRelease.headline, width - 144, 3);
-    titleLines.forEach((line, i) => {
-      ctx.fillText(line, 72, titleY + i * 74);
-    });
+    const titleLines = wrapKoreanLines(ctx, ov.title ?? defaultTitle, width - 144, 3);
+    titleLines.forEach((line, i) => ctx.fillText(line, 72, titleY + i * 74));
 
     const subY = titleY + titleLines.length * 74 + 28;
     ctx.fillStyle = palette.muted;
     ctx.font = '500 30px "Noto Sans KR", sans-serif';
-    const subLines = wrapKoreanLines(ctx, pressKit.pressRelease.subheadline, width - 144, 3);
-    subLines.forEach((line, i) => {
-      ctx.fillText(line, 72, subY + i * 44);
-    });
+    const subLines = wrapKoreanLines(ctx, ov.body ?? defaultBody, width - 144, 3);
+    subLines.forEach((line, i) => ctx.fillText(line, 72, subY + i * 44));
 
     slides.push({
       index: 1,
       label: '표지 (헤드라인)',
       fileName: 'card_01_cover.png',
+      defaultTitle,
+      defaultBody,
+      defaultPhotoIndex,
       dataUrl: canvas.toDataURL('image/png'),
     });
   }
 
-  // Slide 2: Activity Highlight 1
+  // Slide 2: Highlight 1
   {
+    const ov = overrides[2] ?? {};
+    const sec1 = pressKit.pressRelease.bodySections[0];
+    const defaultTitle = sec1?.heading || pressKit.homepageNews.title;
+    const defaultBody = sec1?.bullets.join(' ') || pressKit.pressRelease.leadParagraph;
+    const defaultPhotoIndex = 0;
+    const chosenPhoto = loadedPhotos[ov.photoIndex ?? defaultPhotoIndex] ?? loadedPhotos[0];
+
     const { canvas, ctx } = createSlideCanvas();
     drawHeaderFooter(ctx, 2, totalSlides);
 
-    const sec1 = pressKit.pressRelease.bodySections[0];
     ctx.fillStyle = palette.accent;
     ctx.font = '800 28px "Noto Sans KR", sans-serif';
     ctx.fillText('POINT 01', 72, 185);
 
     ctx.fillStyle = palette.text;
     ctx.font = '800 44px "Noto Sans KR", sans-serif';
-    const hLines = wrapKoreanLines(
-      ctx,
-      sec1?.heading || pressKit.homepageNews.title,
-      width - 144,
-      2,
-    );
+    const hLines = wrapKoreanLines(ctx, ov.title ?? defaultTitle, width - 144, 2);
     hLines.forEach((line, i) => ctx.fillText(line, 72, 245 + i * 60));
 
-    const photoObj = loadedPhotos[0];
     const photoY = 395;
     const photoH = ratio === '4:5' ? 430 : 300;
-    if (photoObj) {
-      drawCoverImage(ctx, photoObj, 72, photoY, width - 144, photoH, 24);
+    if (chosenPhoto) {
+      drawCoverImage(ctx, chosenPhoto, 72, photoY, width - 144, photoH, 24);
     }
 
-    const cardY = photoObj ? photoY + photoH + 40 : 410;
+    const cardY = chosenPhoto ? photoY + photoH + 40 : 410;
     ctx.fillStyle = palette.surface;
     ctx.beginPath();
     ctx.roundRect(72, cardY, width - 144, height - cardY - 105, 24);
@@ -279,41 +323,48 @@ export async function renderCardNewsSlides(
 
     ctx.fillStyle = palette.text;
     ctx.font = '500 30px "Noto Sans KR", sans-serif';
-    const bodyText = sec1?.bullets.join(' ') || pressKit.pressRelease.leadParagraph;
-    const bLines = wrapKoreanLines(ctx, bodyText, width - 224, ratio === '4:5' ? 6 : 4);
+    const bLines = wrapKoreanLines(ctx, ov.body ?? defaultBody, width - 224, ratio === '4:5' ? 6 : 4);
     bLines.forEach((line, i) => ctx.fillText(line, 112, cardY + 64 + i * 48));
 
     slides.push({
       index: 2,
       label: '핵심 활동 1',
       fileName: 'card_02_highlight1.png',
+      defaultTitle,
+      defaultBody,
+      defaultPhotoIndex,
       dataUrl: canvas.toDataURL('image/png'),
     });
   }
 
-  // Slide 3: Activity Highlight 2
+  // Slide 3: Highlight 2
   {
+    const ov = overrides[3] ?? {};
+    const sec2 = pressKit.pressRelease.bodySections[1] ?? pressKit.pressRelease.bodySections[0];
+    const defaultTitle = sec2?.heading || '현장 활동 모습';
+    const defaultBody = sec2?.bullets.join(' ') || pressKit.homepageNews.summary;
+    const defaultPhotoIndex = loadedPhotos.length > 1 ? 1 : 0;
+    const chosenPhoto = loadedPhotos[ov.photoIndex ?? defaultPhotoIndex] ?? loadedPhotos[0];
+
     const { canvas, ctx } = createSlideCanvas();
     drawHeaderFooter(ctx, 3, totalSlides);
 
-    const sec2 = pressKit.pressRelease.bodySections[1] ?? pressKit.pressRelease.bodySections[0];
     ctx.fillStyle = palette.accent;
     ctx.font = '800 28px "Noto Sans KR", sans-serif';
     ctx.fillText('POINT 02', 72, 185);
 
     ctx.fillStyle = palette.text;
     ctx.font = '800 44px "Noto Sans KR", sans-serif';
-    const hLines = wrapKoreanLines(ctx, sec2?.heading || '현장 활동 모습', width - 144, 2);
+    const hLines = wrapKoreanLines(ctx, ov.title ?? defaultTitle, width - 144, 2);
     hLines.forEach((line, i) => ctx.fillText(line, 72, 245 + i * 60));
 
-    const photoObj = loadedPhotos[1] ?? loadedPhotos[0];
     const photoY = 395;
     const photoH = ratio === '4:5' ? 430 : 300;
-    if (photoObj) {
-      drawCoverImage(ctx, photoObj, 72, photoY, width - 144, photoH, 24);
+    if (chosenPhoto) {
+      drawCoverImage(ctx, chosenPhoto, 72, photoY, width - 144, photoH, 24);
     }
 
-    const cardY = photoObj ? photoY + photoH + 40 : 410;
+    const cardY = chosenPhoto ? photoY + photoH + 40 : 410;
     ctx.fillStyle = palette.surface;
     ctx.beginPath();
     ctx.roundRect(72, cardY, width - 144, height - cardY - 105, 24);
@@ -321,25 +372,31 @@ export async function renderCardNewsSlides(
 
     ctx.fillStyle = palette.text;
     ctx.font = '500 30px "Noto Sans KR", sans-serif';
-    const bodyText = sec2?.bullets.join(' ') || pressKit.homepageNews.summary;
-    const bLines = wrapKoreanLines(ctx, bodyText, width - 224, ratio === '4:5' ? 6 : 4);
+    const bLines = wrapKoreanLines(ctx, ov.body ?? defaultBody, width - 224, ratio === '4:5' ? 6 : 4);
     bLines.forEach((line, i) => ctx.fillText(line, 112, cardY + 64 + i * 48));
 
     slides.push({
       index: 3,
       label: '핵심 활동 2',
       fileName: 'card_03_highlight2.png',
+      defaultTitle,
+      defaultBody,
+      defaultPhotoIndex,
       dataUrl: canvas.toDataURL('image/png'),
     });
   }
 
-  // Slide 4: Quote & School Slogan Outro
+  // Slide 4: Quote & School Outro
   {
-    const { canvas, ctx } = createSlideCanvas();
-    drawHeaderFooter(ctx, 4, totalSlides);
-
+    const ov = overrides[4] ?? {};
     const quote =
       pressKit.pressRelease.quotes.find((q) => !q.isPlaceholder) ?? pressKit.pressRelease.quotes[0];
+    const defaultTitle = quote ? `— ${quote.speaker}` : profile.schoolName;
+    const defaultBody = quote ? quote.quote : pressKit.pressRelease.closingNote;
+    const defaultPhotoIndex = 0;
+
+    const { canvas, ctx } = createSlideCanvas();
+    drawHeaderFooter(ctx, 4, totalSlides);
 
     ctx.fillStyle = palette.surface;
     ctx.beginPath();
@@ -352,17 +409,13 @@ export async function renderCardNewsSlides(
 
     ctx.fillStyle = palette.text;
     ctx.font = '700 38px "Noto Serif KR", "Noto Sans KR", serif';
-    const qText = quote ? quote.quote : pressKit.pressRelease.closingNote;
-    const qLines = wrapKoreanLines(ctx, qText, width - 230, ratio === '4:5' ? 6 : 4);
+    const qLines = wrapKoreanLines(ctx, ov.body ?? defaultBody, width - 230, ratio === '4:5' ? 6 : 4);
     qLines.forEach((line, i) => ctx.fillText(line, 116, 355 + i * 62));
 
-    if (quote) {
-      ctx.fillStyle = palette.muted;
-      ctx.font = '700 28px "Noto Sans KR", sans-serif';
-      ctx.fillText(`— ${quote.speaker}`, 116, ratio === '4:5' ? 730 : 585);
-    }
+    ctx.fillStyle = palette.muted;
+    ctx.font = '700 28px "Noto Sans KR", sans-serif';
+    ctx.fillText(ov.title ?? defaultTitle, 116, ratio === '4:5' ? 730 : 585);
 
-    // Bottom school vision & hashtags
     const visionY = ratio === '4:5' ? 880 : 710;
     ctx.fillStyle = palette.primary;
     ctx.font = '800 34px "Noto Sans KR", sans-serif';
@@ -385,6 +438,9 @@ export async function renderCardNewsSlides(
       index: 4,
       label: '소감 · 마무리',
       fileName: 'card_04_outro.png',
+      defaultTitle,
+      defaultBody,
+      defaultPhotoIndex,
       dataUrl: canvas.toDataURL('image/png'),
     });
   }

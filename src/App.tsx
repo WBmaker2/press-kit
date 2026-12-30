@@ -18,9 +18,11 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
+import { EdufineDraftDialog } from './components/EdufineDraftDialog';
 import { EventInputPanel } from './components/EventInputPanel';
 import { HistoryDialog } from './components/HistoryDialog';
 import { PhotoPrivacyEditor } from './components/PhotoPrivacyEditor';
+import { QualityAuditPanel } from './components/QualityAuditPanel';
 import { SettingsDialog } from './components/SettingsDialog';
 import { CardNewsTab } from './components/tabs/CardNewsTab';
 import { CaseStudyTab } from './components/tabs/CaseStudyTab';
@@ -35,13 +37,14 @@ const CHANNEL_TABS: Array<{ id: StudioChannelTab; label: string; sub: string }> 
   { id: 'homepage-news', label: '홈페이지 포토뉴스', sub: '웹접근성 alt' },
   { id: 'parent-sns', label: '학부모 알림장·SNS', sub: '다국어 번역' },
   { id: 'case-study', label: '우수사례 원고', sub: '공모·장학자료' },
-  { id: 'card-news', label: 'SNS 카드뉴스', sub: '로컬 PNG 4장' },
+  { id: 'card-news', label: '카드뉴스·A4포스터', sub: '로컬 PNG' },
 ];
 
 export default function App() {
   const studio = usePressKitStudio();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [edufineOpen, setEdufineOpen] = useState(false);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
@@ -59,30 +62,40 @@ export default function App() {
   };
 
   const stepsMeta: Array<{ num: WorkflowStep; title: string; desc: string; enabled: boolean }> = [
-    { num: 1, title: '1. 행사 자료·사진', desc: '계획서(.hwpx/PDF) + 사진', enabled: true },
+    { num: 1, title: '1. 행사 자료·음성·사진', desc: '계획서 + 현장녹음 + 사진', enabled: true },
     {
       num: 2,
-      title: '2. 초상권 안전점검',
-      desc: 'AI Zoom · 모자이크/타원/스티커',
+      title: '2. 초상권·사진 보정',
+      desc: 'Zoom · 모자이크/스티커 · 밝기',
       enabled: studio.photos.length > 0,
     },
     {
       num: 3,
       title: '3. 5채널 홍보 스튜디오',
-      desc: '보도자료·포토·알림장·우수사례·카드뉴스',
+      desc: '보도·포토·다국어·우수사례·카드뉴스',
       enabled: Boolean(studio.pressKit),
     },
   ];
 
   return (
     <div className="min-h-dvh pb-16">
-      {/* Editorial Top Header */}
       <header className="no-print sticky top-0 z-30 border-b border-[#DDD8CC] bg-[#FAF9F5]/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1E3A5F] text-white shadow-sm">
-              <Newspaper className="h-5 w-5" aria-hidden="true" />
-            </div>
+            {studio.schoolProfile.logoDataUrl ? (
+              <img
+                src={studio.schoolProfile.logoDataUrl}
+                alt={`${studio.schoolProfile.schoolName} 교표`}
+                className="h-10 w-10 rounded-xl border border-[#DDD8CC] bg-white object-contain p-1 shadow-sm"
+              />
+            ) : (
+              <div
+                style={{ backgroundColor: studio.schoolProfile.brandColor || '#1E3A5F' }}
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-sm"
+              >
+                <Newspaper className="h-5 w-5" aria-hidden="true" />
+              </div>
+            )}
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-serif text-lg font-black tracking-tight text-[#1A1D23]">
@@ -92,11 +105,11 @@ export default function App() {
                   {studio.schoolProfile.schoolName}
                 </span>
                 <span className="hidden rounded-full bg-[#CCFBF1] px-2 py-0.5 text-[10px] font-bold text-[#0F6E6E] sm:inline">
-                  v2.0 홍보 허브
+                  v3.0 학교 홍보 허브
                 </span>
               </div>
               <p className="text-[11px] font-medium text-[#525B69]">
-                학교 특색활동 → 보도자료(.hwpx) · 포토뉴스 · 다국어 알림장 · 우수사례 · 카드뉴스
+                음성 전사 · 초상권 보호 · 품질 검수 · 보도자료(.hwpx) · K-에듀파인 기안 · 카드뉴스/A4포스터
               </p>
             </div>
           </div>
@@ -117,7 +130,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CFC3] bg-white px-3 py-1.5 text-xs font-bold text-[#334155] hover:bg-[#F5F3EE]"
             >
               <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-              보관함·연간보고 ({studio.records.length})
+              성과 아카이브 ({studio.records.length})
             </button>
 
             <button
@@ -134,12 +147,11 @@ export default function App() {
               ) : (
                 <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              {studio.apiKey ? '학교 프로필 · API 키' : 'API 키 설정 필요'}
+              {studio.apiKey ? '브랜드 · API 키' : 'API 키 설정 필요'}
             </button>
           </div>
         </div>
 
-        {/* 3-Step Workflow Stepper */}
         <nav aria-label="홍보 업무 진행 단계" className="border-t border-[#EAE6DC] bg-white/80">
           <ol className="mx-auto grid max-w-7xl grid-cols-3 divide-x divide-[#EAE6DC] px-2 sm:px-6">
             {stepsMeta.map((item) => {
@@ -213,6 +225,7 @@ export default function App() {
         {/* STEP 1 */}
         {studio.step === 1 && (
           <EventInputPanel
+            apiKey={studio.apiKey}
             eventInput={studio.eventInput}
             onChangeEventInput={studio.setEventInput}
             photos={studio.photos}
@@ -242,6 +255,7 @@ export default function App() {
             onDeleteRisk={studio.deleteRiskBox}
             onReplaceRisks={studio.replacePhotoRisks}
             onUpdateRedactionSettings={studio.updatePhotoRedactionSettings}
+            onUpdatePhotoAdjustments={studio.updatePhotoAdjustments}
             onUpdateMetadata={studio.updatePhotoMetadata}
             onRerunStage1Audit={studio.runStage1PhotoAudit}
             onRerunSinglePhotoAudit={studio.runSinglePhotoAudit}
@@ -255,10 +269,9 @@ export default function App() {
           />
         )}
 
-        {/* STEP 3: 5-Tab Multi-Channel Studio */}
+        {/* STEP 3 */}
         {studio.step === 3 && studio.pressKit && (
-          <section aria-label="5채널 홍보 스튜디오" className="space-y-5">
-            {/* Global Guard + Export Header Bar */}
+          <section aria-label="5채널 홍보 스튜디오" className="space-y-4">
             <div className="no-print press-sheet flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4">
               <div className="flex flex-wrap items-center gap-3">
                 {studio.livePiiCheck.hasRisk ? (
@@ -319,10 +332,23 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F6E6E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0B5757] disabled:opacity-50"
                 >
                   <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  올인원 ZIP 패키지
+                  올인원 ZIP
                 </button>
               </div>
             </div>
+
+            {/* Editorial Quality & Public Language Audit Panel */}
+            {studio.qualityReport && (
+              <QualityAuditPanel
+                report={studio.qualityReport}
+                isPolishing={studio.isRewriting}
+                onAutoPolishWithAi={() =>
+                  void studio.runRewriteLead(
+                    '행정 개조식 표현(~하고자 함 등)과 과장 수식어를 모두 제거하고, 육하원칙이 살아있는 명료한 공공 보도자료 기사체로 순화해줘.',
+                  )
+                }
+              />
+            )}
 
             {studio.pressKit.factCheckNotes.length > 0 && (
               <details className="no-print rounded-xl border border-[#CBD5E1] bg-white px-4 py-3 text-xs">
@@ -380,7 +406,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Tab Panels */}
             <div
               role="tabpanel"
               aria-labelledby="tab-press-release"
@@ -407,6 +432,7 @@ export default function App() {
                 isExporting={studio.isExporting}
                 hasPhonePiiRisk={studio.contactPhoneValidation.isPersonalMobile}
                 onOpenSettings={() => setSettingsOpen(true)}
+                onOpenEdufineDraft={() => setEdufineOpen(true)}
               />
             </div>
 
@@ -473,6 +499,8 @@ export default function App() {
                   pressKit={studio.pressKit}
                   photos={studio.photos}
                   onSlidesRendered={studio.setRenderedCardSlides}
+                  onExportA4Poster={studio.exportSchoolA4Poster}
+                  isExporting={studio.isExporting}
                 />
               )}
             </div>
@@ -494,12 +522,26 @@ export default function App() {
         onClose={() => setHistoryOpen(false)}
         records={studio.records}
         onRestore={studio.restoreHistoryRecord}
+        onUpdateRecord={studio.updateHistoryRecord}
         onDelete={(id) => void studio.removeHistoryRecord(id)}
         onExportRecordJson={studio.exportRecordJson}
         onImportRecordJson={studio.importRecordJson}
         onBuildAnnualReport={studio.buildAnnualReportFromRecords}
         isBuildingAnnualReport={studio.isBuildingAnnualReport}
       />
+
+      {studio.pressKit && (
+        <EdufineDraftDialog
+          open={edufineOpen}
+          onClose={() => setEdufineOpen(false)}
+          profile={studio.schoolProfile}
+          eventInput={studio.eventInput}
+          pressRelease={studio.pressKit.pressRelease}
+          photos={studio.photos}
+          onDownloadHwpx={studio.exportEdufineDraftHwpx}
+          isExporting={studio.isExporting}
+        />
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   FileDown,
+  FileText,
   ImagePlus,
   Loader2,
   PackageCheck,
@@ -44,6 +45,7 @@ interface PressReleaseTabProps {
   isExporting: boolean;
   hasPhonePiiRisk: boolean;
   onOpenSettings: () => void;
+  onOpenEdufineDraft: () => void;
 }
 
 export function PressReleaseTab({
@@ -63,6 +65,7 @@ export function PressReleaseTab({
   isExporting,
   hasPhonePiiRisk,
   onOpenSettings,
+  onOpenEdufineDraft,
 }: PressReleaseTabProps) {
   const [copied, setCopied] = useState(false);
 
@@ -177,6 +180,14 @@ export function PressReleaseTab({
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             {copied ? '복사됨' : '텍스트 복사'}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenEdufineDraft}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E3A5F]/40 bg-[#F3F6FA] px-3 py-1.5 text-xs font-bold text-[#1E3A5F] hover:bg-[#E4ECF7]"
+          >
+            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+            K-에듀파인 기안문
           </button>
           <button
             type="button"

@@ -18,9 +18,11 @@ import { buildHeaderXml } from './templates/headerXml';
 import {
   buildAnnualReportSectionXml,
   buildCaseStudySectionXml,
+  buildEdufineDraftSectionXml,
   buildPressSectionXml,
   buildPreviewPlainText,
 } from './templates/pressSectionXml';
+import type { EdufineApprovalDraft } from './edufineDraftBuilder';
 import { escapeHtml } from './templates/xmlEscape';
 
 export const HWPX_MIMETYPE = 'application/hwp+zip';
@@ -184,6 +186,48 @@ export async function buildAnnualReportHwpxBytes(report: AnnualReportDraft): Pro
 
 export async function buildAnnualReportHwpxBlob(report: AnnualReportDraft): Promise<Blob> {
   const bytes = await buildAnnualReportHwpxBytes(report);
+  return new Blob([bytes as BlobPart], { type: HWPX_MIMETYPE });
+}
+
+/**
+ * Generates an official K-Edufine Internal Approval Draft (내부결재 기안문) .hwpx file.
+ */
+export async function buildEdufineDraftHwpxBytes(
+  profile: SchoolPressProfile,
+  edufine: EdufineApprovalDraft,
+): Promise<Uint8Array> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+
+  zip.file('mimetype', HWPX_MIMETYPE, { compression: 'STORE' });
+  zip.file('version.xml', buildVersionXml(), { compression: 'DEFLATE' });
+  zip.file('META-INF/container.xml', buildContainerXml(), { compression: 'DEFLATE' });
+  zip.file('META-INF/container.rdf', buildContainerRdfXml(), { compression: 'DEFLATE' });
+  zip.file(
+    'Contents/content.hpf',
+    buildContentHpfXml(
+      edufine.documentTitle,
+      `${profile.schoolName} ${profile.department}`,
+      new Date().toISOString(),
+    ),
+    { compression: 'DEFLATE' },
+  );
+  zip.file('Contents/header.xml', buildHeaderXml(), { compression: 'DEFLATE' });
+  zip.file('Contents/section0.xml', buildEdufineDraftSectionXml(profile, edufine), {
+    compression: 'DEFLATE',
+  });
+  zip.file('Preview/PrvText.txt', `${edufine.documentTitle}\n\n${edufine.bodyText}`, {
+    compression: 'DEFLATE',
+  });
+
+  return zip.generateAsync({ type: 'uint8array', mimeType: HWPX_MIMETYPE });
+}
+
+export async function buildEdufineDraftHwpxBlob(
+  profile: SchoolPressProfile,
+  edufine: EdufineApprovalDraft,
+): Promise<Blob> {
+  const bytes = await buildEdufineDraftHwpxBytes(profile, edufine);
   return new Blob([bytes as BlobPart], { type: HWPX_MIMETYPE });
 }
 

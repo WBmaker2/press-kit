@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyBlurToRgbaBuffer,
+  applyBrightnessContrastToRgbaBuffer,
   applyEllipseBlurToRgbaBuffer,
   applyMosaicToRgbaBuffer,
   normalizedBBoxToPixelRect,
@@ -116,5 +117,15 @@ describe('photoMosaicEditor', () => {
     const extIdx = (5 * width + 5) * 4;
     expect(ellipseBlurred[extIdx]).toBe(original[extIdx]);
     expect(ellipseBlurred[extIdx + 1]).toBe(original[extIdx + 1]);
+  });
+
+  it('brightens dim RGBA pixels accurately without altering alpha channel', () => {
+    const dim = new Uint8ClampedArray([40, 50, 60, 255, 100, 110, 120, 200]);
+    const boosted = applyBrightnessContrastToRgbaBuffer(dim, 20, 10);
+    expect(boosted[0]).toBeGreaterThan(dim[0]);
+    expect(boosted[1]).toBeGreaterThan(dim[1]);
+    expect(boosted[2]).toBeGreaterThan(dim[2]);
+    expect(boosted[3]).toBe(255);
+    expect(boosted[7]).toBe(200);
   });
 });

@@ -12,8 +12,10 @@ import {
   Upload,
 } from 'lucide-react';
 import type { AuditedPhoto, EventInputData } from '../types/pressKit';
+import { VoiceInterviewRecorder } from './VoiceInterviewRecorder';
 
 interface EventInputPanelProps {
+  apiKey: string;
   eventInput: EventInputData;
   onChangeEventInput: (next: EventInputData) => void;
   photos: AuditedPhoto[];
@@ -30,6 +32,7 @@ interface EventInputPanelProps {
 }
 
 export function EventInputPanel({
+  apiKey,
   eventInput,
   onChangeEventInput,
   photos,
@@ -228,6 +231,18 @@ export function EventInputPanel({
               onChange={(e) => onChangeEventInput({ ...eventInput, quoteKeywords: e.target.value })}
               placeholder='예) 학교장: "아이들이 스스로 지속가능한 미래를 설계한 자리"&#10;5학년 학생: "직접 모종을 심어보니 물 절약이 와닿았다"&#10;※ 비워두면 AI가 인터뷰를 지어내지 않고 [학교장/참여 학생 소감 입력란]으로 남겨둡니다.'
               className="w-full rounded-lg border border-[#D4CFC3] bg-white px-3 py-2 text-sm leading-relaxed"
+            />
+            <VoiceInterviewRecorder
+              apiKey={apiKey}
+              onOpenSettings={onOpenSettings}
+              onAppendQuoteLine={(line) =>
+                onChangeEventInput({
+                  ...eventInput,
+                  quoteKeywords: eventInput.quoteKeywords.trim()
+                    ? `${eventInput.quoteKeywords.trim()}\n${line}`
+                    : line,
+                })
+              }
             />
           </div>
         </div>

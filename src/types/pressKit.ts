@@ -29,22 +29,33 @@ export interface PrivacyRiskBox {
   label: string;
   reason: string;
   severity: PrivacyRiskSeverity;
-  /** [ymin, xmin, ymax, xmax] in 0..1000 */
   bbox: NormalizedBBox;
-  /** Whether redaction (mosaic/blur/ellipse/sticker) is currently applied */
   applied: boolean;
-  /** Manual vs AI detected */
   source: 'ai' | 'manual';
   mode?: RedactionMode;
 }
+
+export interface PhotoAdjustments {
+  /** -40 to +50 (0 = original) */
+  brightness: number;
+  /** -30 to +40 (0 = original) */
+  contrast: number;
+  rotation: 0 | 90 | 180 | 270;
+  watermark: boolean;
+}
+
+export const DEFAULT_PHOTO_ADJUSTMENTS: PhotoAdjustments = {
+  brightness: 0,
+  contrast: 0,
+  rotation: 0,
+  watermark: false,
+};
 
 export interface AuditedPhoto {
   id: string;
   fileName: string;
   originalDataUrl: string;
-  /** 1600px JPEG base64 without data: prefix for Gemini API */
   compressedBase64: string;
-  /** Processed (redacted) JPEG data URL for preview & export */
   safeDataUrl: string;
   width: number;
   height: number;
@@ -55,11 +66,11 @@ export interface AuditedPhoto {
   sceneSummary: string;
   altText: string;
   captionDraft: string;
-  /** User explicitly checked off privacy safety review */
   safetyConfirmed: boolean;
   redactionMode: RedactionMode;
-  redactionStrength: number; // pixel block size (8~28) or blur radius
+  redactionStrength: number;
   stickerStyle: StickerStyle;
+  adjustments?: PhotoAdjustments;
 }
 
 export interface SchoolPressProfile {
@@ -71,6 +82,12 @@ export interface SchoolPressProfile {
   schoolPhone: string;
   homepageUrl: string;
   defaultTemplatePreset?: PressReleaseTemplatePreset;
+  /** Optional resized school emblem PNG/SVG data URL */
+  logoDataUrl?: string;
+  /** Hex school brand color, e.g. #1E3A5F */
+  brandColor?: string;
+  /** Whether to stamp subtle bottom-right school watermark on redacted photos by default */
+  applyPhotoWatermark?: boolean;
 }
 
 export interface EventInputData {
@@ -80,11 +97,9 @@ export interface EventInputData {
   targetParticipants: string;
   planFileName?: string;
   planText: string;
-  /** Optional raw PDF attachment (base64 without prefix) for multimodal Stage 2 */
   pdfBase64?: string;
   pdfFileName?: string;
   teacherNotes: string;
-  /** Actual quotes/keywords entered by teacher — model MUST NOT invent quotes */
   quoteKeywords: string;
 }
 
@@ -165,6 +180,17 @@ export interface HeadlineSuggestion {
   subheadline: string;
 }
 
+export interface AudioInterviewQuoteCandidate {
+  speaker: string;
+  quote: string;
+  context: string;
+}
+
+export interface AudioInterviewTranscript {
+  fullTranscript: string;
+  quoteCandidates: AudioInterviewQuoteCandidate[];
+}
+
 export interface PressKitPackage {
   generatedAt: string;
   factCheckNotes: string[];
@@ -187,6 +213,22 @@ export interface SavedPhotoSnapshot {
   appliedRiskCount: number;
 }
 
+export type PressPublishStatus = 'draft' | 'approved' | 'submitted' | 'published';
+
+export type PressProgramCategory =
+  | 'eco'
+  | 'ai-digital'
+  | 'reading'
+  | 'community'
+  | 'safety'
+  | 'other';
+
+export interface PublishedArticleLink {
+  mediaName: string;
+  url: string;
+  publishedDate?: string;
+}
+
 export interface SavedPressRecord {
   id: string;
   savedAt: string;
@@ -195,6 +237,9 @@ export interface SavedPressRecord {
   eventInput: Omit<EventInputData, 'pdfBase64'>;
   pressKit: PressKitPackage;
   photoMeta: SavedPhotoSnapshot[];
+  publishStatus?: PressPublishStatus;
+  category?: PressProgramCategory;
+  publishedUrls?: PublishedArticleLink[];
 }
 
 export interface AnnualReportDraft {
@@ -209,12 +254,24 @@ export interface AnnualReportDraft {
     keyActivities: string;
     outcomes: string;
   }>;
+  mediaCoverageList?: Array<{
+    eventTitle: string;
+    mediaName: string;
+    publishedDate: string;
+    url: string;
+  }>;
   overallImpact: string;
   nextYearPlan: string;
 }
 
-export type CardNewsTheme = 'editorial' | 'eco-green' | 'school-navy';
+export type CardNewsTheme = 'editorial' | 'eco-green' | 'school-navy' | 'custom-brand';
 export type CardNewsRatio = '4:5' | '1:1';
+
+export interface CardSlideOverride {
+  title?: string;
+  body?: string;
+  photoIndex?: number;
+}
 
 export type StudioChannelTab =
   | 'press-release'

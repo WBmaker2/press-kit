@@ -5,6 +5,7 @@ import type {
   PressReleaseTemplatePreset,
   SchoolPressProfile,
 } from '../../../types/pressKit';
+import type { EdufineApprovalDraft } from '../edufineDraftBuilder';
 import { sanitizePersonalMobileNumbers } from '../../parsers/contactPiiGuard';
 import type { EmbeddedHwpxImage } from './contentHpf';
 import { sanitizeXmlText } from './xmlEscape';
@@ -548,6 +549,22 @@ ${rows.join('\n')}
     </hp:run>
   </hp:p>`;
 
+  const mediaSection: string[] = [];
+  if (report.mediaCoverageList && report.mediaCoverageList.length > 0) {
+    mediaSection.push(paraXml('3. 대외 언론·교육청 보도 실적', 2, 4, nextId()));
+    report.mediaCoverageList.forEach((m, idx) => {
+      mediaSection.push(
+        paraXml(
+          `○ ${idx + 1}) [${m.mediaName}] ${m.eventTitle} (${m.publishedDate})${m.url ? ` — ${m.url}` : ''}`,
+          3,
+          0,
+          nextId(),
+        ),
+      );
+    });
+  }
+
+  const nextNum = mediaSection.length > 0 ? 4 : 3;
   const paragraphs: string[] = [
     paraXml(`[ ${report.academicYear} ${report.schoolName} 특색교육 운영 성과보고서 ]`, 1, 1, nextId()),
     paraXml(report.reportTitle, 1, 2, nextId()),
@@ -557,11 +574,34 @@ ${rows.join('\n')}
     paraXml(report.executiveSummary, 0, 0, nextId()),
     paraXml('2. 주요 특색교육활동 추진 실적 요약', 2, 4, nextId()),
     tableXml,
-    paraXml('3. 종합 교육적 성과', 2, 4, nextId()),
+    ...mediaSection,
+    paraXml(`${nextNum}. 종합 교육적 성과`, 2, 4, nextId()),
     paraXml(report.overallImpact, 0, 0, nextId()),
-    paraXml('4. 차년도 발전 및 환류 계획', 2, 4, nextId()),
+    paraXml(`${nextNum + 1}. 차년도 발전 및 환류 계획`, 2, 4, nextId()),
     paraXml(report.nextYearPlan, 0, 0, nextId()),
     paraXml('끝.', 1, 6, nextId()),
+  ];
+
+  return wrapSectionXml(paragraphs);
+}
+
+/**
+ * Generates OWPML section XML for K-Edufine Internal Approval Draft (내부결재 기안문).
+ */
+export function buildEdufineDraftSectionXml(
+  profile: SchoolPressProfile,
+  edufine: EdufineApprovalDraft,
+): string {
+  let pid = 950;
+  const nextId = () => ++pid;
+
+  const bodyLines = edufine.bodyText.split('\n');
+  const paragraphs: string[] = [
+    paraXml(`[ ${profile.schoolName} 내부결재 기안문 (K-에듀파인 붙임/참조용) ]`, 1, 1, nextId()),
+    paraXml(`제목: ${edufine.documentTitle}`, 2, 2, nextId()),
+    paraXml(`기안부서: ${profile.department} (${profile.contactRole})`, 2, 6, nextId()),
+    paraXml('', 0, 0, nextId()),
+    ...bodyLines.map((line) => paraXml(line, line.startsWith('  ') ? 3 : 0, 0, nextId())),
   ];
 
   return wrapSectionXml(paragraphs);
