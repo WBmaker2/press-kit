@@ -1,13 +1,17 @@
-import { GoogleGenAI } from '@google/genai';
+import type { GoogleGenAI } from '@google/genai';
 
 export const GEMINI_PRESS_MODEL = 'gemini-3.5-flash-lite';
 
-export function createGeminiClient(apiKey: string): GoogleGenAI {
+/**
+ * Dynamically imports @google/genai so the heavy SDK chunk is only fetched when AI is invoked.
+ */
+export async function createGeminiClient(apiKey: string): Promise<GoogleGenAI> {
   const trimmed = apiKey.trim();
   if (!trimmed) {
     throw new Error('Google AI Studio API 키를 먼저 설정해주세요.');
   }
-  return new GoogleGenAI({ apiKey: trimmed });
+  const { GoogleGenAI: GenAICtor } = await import('@google/genai');
+  return new GenAICtor({ apiKey: trimmed });
 }
 
 export function formatGeminiError(error: unknown): string {
@@ -46,7 +50,6 @@ export function parseJsonOutput<T>(rawText: string | null | undefined): T {
   try {
     return JSON.parse(cleaned) as T;
   } catch {
-    // Attempt extracting outermost JSON object
     const start = cleaned.indexOf('{');
     const end = cleaned.lastIndexOf('}');
     if (start !== -1 && end > start) {

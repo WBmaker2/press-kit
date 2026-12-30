@@ -1,0 +1,18 @@
+{
+  "name": "PressKit — 학교 홍보 통합 스튜디오",
+  "short_name": "PressKit",
+  "description": "학교 특색활동 계획서와 현장 사진으로 초상권 안전점검부터 교육청 보도자료(.hwpx), 포토뉴스, 다국어 알림장, 우수사례, 카드뉴스까지 생성",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F6F5F0",
+  "theme_color": "#1E3A5F",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

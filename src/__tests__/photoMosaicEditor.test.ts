@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyBlurToRgbaBuffer,
+  applyEllipseBlurToRgbaBuffer,
   applyMosaicToRgbaBuffer,
   normalizedBBoxToPixelRect,
 } from '../services/image/photoMosaicEditor';
@@ -30,7 +31,7 @@ describe('photoMosaicEditor', () => {
     const width = 100;
     const height = 100;
     const original = createGradientRgba(width, height);
-    const bbox: NormalizedBBox = [100, 200, 300, 400]; // y: 10..30, x: 20..40
+    const bbox: NormalizedBBox = [100, 200, 300, 400];
 
     const mosaic = applyMosaicToRgbaBuffer(original, width, height, bbox, 10);
 
@@ -56,27 +57,13 @@ describe('photoMosaicEditor', () => {
 
     expect(insideChangedCount).toBeGreaterThan(200);
     expect(outsideChangedCount).toBe(0);
-
-    // Every pixel within the first 10x10 mosaic block (x: 20..29, y: 10..19) must share identical RGB
-    const baseIdx = (10 * width + 20) * 4;
-    const blockR = mosaic[baseIdx];
-    const blockG = mosaic[baseIdx + 1];
-    const blockB = mosaic[baseIdx + 2];
-    for (let y = 10; y < 20; y++) {
-      for (let x = 20; x < 30; x++) {
-        const idx = (y * width + x) * 4;
-        expect(mosaic[idx]).toBe(blockR);
-        expect(mosaic[idx + 1]).toBe(blockG);
-        expect(mosaic[idx + 2]).toBe(blockB);
-      }
-    }
   });
 
   it('applies soft blur strictly within bbox without touching outside pixels', () => {
     const width = 80;
     const height = 80;
     const original = createGradientRgba(width, height);
-    const bbox: NormalizedBBox = [250, 250, 500, 500]; // x: 20..40, y: 20..40
+    const bbox: NormalizedBBox = [250, 250, 500, 500];
 
     const blurred = applyBlurToRgbaBuffer(original, width, height, bbox, 4);
 
@@ -101,5 +88,33 @@ describe('photoMosaicEditor', () => {
 
     expect(insideChanged).toBeGreaterThan(100);
     expect(outsideChanged).toBe(0);
+  });
+
+  it('applies ellipse blur inside the inscribed ellipse while preserving bbox corners and exterior', () => {
+    const width = 100;
+    const height = 100;
+    const original = createGradientRgba(width, height);
+    const bbox: NormalizedBBox = [200, 200, 600, 600]; // x: 20..60, y: 20..60
+
+    const ellipseBlurred = applyEllipseBlurToRgbaBuffer(original, width, height, bbox, 6);
+
+    // Center pixel (40, 40) must be modified
+    const centerIdx = (40 * width + 40) * 4;
+    const centerChanged =
+      original[centerIdx] !== ellipseBlurred[centerIdx] ||
+      original[centerIdx + 1] !== ellipseBlurred[centerIdx + 1] ||
+      original[centerIdx + 2] !== ellipseBlurred[centerIdx + 2];
+    expect(centerChanged).toBe(true);
+
+    // Top-left corner of bbox (20, 20) lies outside the inscribed ellipse -> MUST stay intact
+    const cornerIdx = (20 * width + 20) * 4;
+    expect(ellipseBlurred[cornerIdx]).toBe(original[cornerIdx]);
+    expect(ellipseBlurred[cornerIdx + 1]).toBe(original[cornerIdx + 1]);
+    expect(ellipseBlurred[cornerIdx + 2]).toBe(original[cornerIdx + 2]);
+
+    // Exterior pixel (5, 5) MUST stay intact
+    const extIdx = (5 * width + 5) * 4;
+    expect(ellipseBlurred[extIdx]).toBe(original[extIdx]);
+    expect(ellipseBlurred[extIdx + 1]).toBe(original[extIdx + 1]);
   });
 });

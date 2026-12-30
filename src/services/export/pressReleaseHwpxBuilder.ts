@@ -1,7 +1,9 @@
-import JSZip from 'jszip';
 import type {
+  AnnualReportDraft,
   AuditedPhoto,
+  CaseStudyDraft,
   HomepagePhotoNewsDraft,
+  HwpxExportOptions,
   PressKitPackage,
   PressReleaseDraft,
   SchoolPressProfile,
@@ -11,51 +13,88 @@ import {
   buildContainerXml,
   buildVersionXml,
 } from './templates/containerXml';
-import { buildContentHpfXml } from './templates/contentHpf';
+import { buildContentHpfXml, type EmbeddedHwpxImage } from './templates/contentHpf';
 import { buildHeaderXml } from './templates/headerXml';
-import { buildPressSectionXml, buildPreviewPlainText } from './templates/pressSectionXml';
+import {
+  buildAnnualReportSectionXml,
+  buildCaseStudySectionXml,
+  buildPressSectionXml,
+  buildPreviewPlainText,
+} from './templates/pressSectionXml';
 import { escapeHtml } from './templates/xmlEscape';
 
 export const HWPX_MIMETYPE = 'application/hwp+zip';
 
 /**
- * Generates an official Education Office Press Release .hwpx package (ArrayBuffer / Uint8Array).
+ * Generates an official Education Office Press Release .hwpx package.
  * Places uncompressed `mimetype` (STORE) as the very first ZIP entry per OWPML / OCF specification.
+ * Supports directly embedding privacy-redacted JPEG photos into BinData/ when `options.embedPhotos` is true.
  */
-export async function buildPressReleaseHwpxZip(
+export async function buildPressReleaseHwpxBytes(
   profile: SchoolPressProfile,
   draft: PressReleaseDraft,
-): Promise<JSZip> {
+  photos: AuditedPhoto[] = [],
+  options: Partial<HwpxExportOptions> = {},
+): Promise<Uint8Array> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
+
+  const embedPhotos = options.embedPhotos ?? false;
+  const templatePreset = options.templatePreset ?? profile.defaultTemplatePreset ?? 'standard';
+  const embeddedImages: EmbeddedHwpxImage[] = [];
 
   // 1. Mandatory uncompressed mimetype as first entry
   zip.file('mimetype', HWPX_MIMETYPE, { compression: 'STORE' });
 
-  // 2. OWPML metadata & container files
+  // 2. Optionally attach safe JPEG photos to BinData/
+  if (embedPhotos && photos.length > 0) {
+    const photoMap = new Map(photos.map((p) => [p.id, p]));
+    const orderedPhotos =
+      draft.photoCaptions.length > 0
+        ? draft.photoCaptions.map((c, idx) => photoMap.get(c.photoId) ?? photos[idx]).filter(Boolean)
+        : photos;
+
+    orderedPhotos.forEach((photo, idx) => {
+      if (!photo) return;
+      const base64 = photo.safeDataUrl.split(',')[1] ?? photo.compressedBase64;
+      if (!base64) return;
+      const id = `img${idx + 1}`;
+      const href = `BinData/photo_${String(idx + 1).padStart(2, '0')}_safe.jpg`;
+      zip.file(href, base64, { base64: true, compression: 'STORE' });
+      embeddedImages.push({
+        id,
+        href,
+        mediaType: 'image/jpeg',
+        widthPx: photo.width || 960,
+        heightPx: photo.height || 640,
+      });
+    });
+  }
+
+  // 3. OWPML metadata & XML files
   zip.file('version.xml', buildVersionXml(), { compression: 'DEFLATE' });
   zip.file('META-INF/container.xml', buildContainerXml(), { compression: 'DEFLATE' });
   zip.file('META-INF/container.rdf', buildContainerRdfXml(), { compression: 'DEFLATE' });
   zip.file(
     'Contents/content.hpf',
-    buildContentHpfXml(draft.headline, `${profile.schoolName} ${profile.department}`, new Date().toISOString()),
+    buildContentHpfXml(
+      draft.headline,
+      `${profile.schoolName} ${profile.department}`,
+      new Date().toISOString(),
+      embeddedImages,
+    ),
     { compression: 'DEFLATE' },
   );
   zip.file('Contents/header.xml', buildHeaderXml(), { compression: 'DEFLATE' });
-  zip.file('Contents/section0.xml', buildPressSectionXml(profile, draft), {
-    compression: 'DEFLATE',
-  });
+  zip.file(
+    'Contents/section0.xml',
+    buildPressSectionXml(profile, draft, { templatePreset, embeddedImages }),
+    { compression: 'DEFLATE' },
+  );
   zip.file('Preview/PrvText.txt', buildPreviewPlainText(profile, draft), {
     compression: 'DEFLATE',
   });
 
-  return zip;
-}
-
-export async function buildPressReleaseHwpxBytes(
-  profile: SchoolPressProfile,
-  draft: PressReleaseDraft,
-): Promise<Uint8Array> {
-  const zip = await buildPressReleaseHwpxZip(profile, draft);
   return zip.generateAsync({
     type: 'uint8array',
     mimeType: HWPX_MIMETYPE,
@@ -65,8 +104,86 @@ export async function buildPressReleaseHwpxBytes(
 export async function buildPressReleaseHwpxBlob(
   profile: SchoolPressProfile,
   draft: PressReleaseDraft,
+  photos: AuditedPhoto[] = [],
+  options: Partial<HwpxExportOptions> = {},
 ): Promise<Blob> {
-  const bytes = await buildPressReleaseHwpxBytes(profile, draft);
+  const bytes = await buildPressReleaseHwpxBytes(profile, draft, photos, options);
+  return new Blob([bytes as BlobPart], { type: HWPX_MIMETYPE });
+}
+
+/**
+ * Generates an Education Office Best-Practice Case Study (우수사례 원고) .hwpx file.
+ */
+export async function buildCaseStudyHwpxBytes(
+  profile: SchoolPressProfile,
+  caseStudy: CaseStudyDraft,
+): Promise<Uint8Array> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+
+  zip.file('mimetype', HWPX_MIMETYPE, { compression: 'STORE' });
+  zip.file('version.xml', buildVersionXml(), { compression: 'DEFLATE' });
+  zip.file('META-INF/container.xml', buildContainerXml(), { compression: 'DEFLATE' });
+  zip.file('META-INF/container.rdf', buildContainerRdfXml(), { compression: 'DEFLATE' });
+  zip.file(
+    'Contents/content.hpf',
+    buildContentHpfXml(
+      caseStudy.title,
+      `${profile.schoolName} ${profile.department}`,
+      new Date().toISOString(),
+    ),
+    { compression: 'DEFLATE' },
+  );
+  zip.file('Contents/header.xml', buildHeaderXml(), { compression: 'DEFLATE' });
+  zip.file('Contents/section0.xml', buildCaseStudySectionXml(profile, caseStudy), {
+    compression: 'DEFLATE',
+  });
+  zip.file(
+    'Preview/PrvText.txt',
+    `${caseStudy.title}\n${caseStudy.subtitle}\n\n${caseStudy.background}\n\n${caseStudy.studentGrowth}`,
+    { compression: 'DEFLATE' },
+  );
+
+  return zip.generateAsync({ type: 'uint8array', mimeType: HWPX_MIMETYPE });
+}
+
+export async function buildCaseStudyHwpxBlob(
+  profile: SchoolPressProfile,
+  caseStudy: CaseStudyDraft,
+): Promise<Blob> {
+  const bytes = await buildCaseStudyHwpxBytes(profile, caseStudy);
+  return new Blob([bytes as BlobPart], { type: HWPX_MIMETYPE });
+}
+
+/**
+ * Generates an Annual Feature Program Performance Report (연간 특색사업 성과보고서) .hwpx file.
+ */
+export async function buildAnnualReportHwpxBytes(report: AnnualReportDraft): Promise<Uint8Array> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+
+  zip.file('mimetype', HWPX_MIMETYPE, { compression: 'STORE' });
+  zip.file('version.xml', buildVersionXml(), { compression: 'DEFLATE' });
+  zip.file('META-INF/container.xml', buildContainerXml(), { compression: 'DEFLATE' });
+  zip.file('META-INF/container.rdf', buildContainerRdfXml(), { compression: 'DEFLATE' });
+  zip.file(
+    'Contents/content.hpf',
+    buildContentHpfXml(report.reportTitle, report.schoolName, new Date().toISOString()),
+    { compression: 'DEFLATE' },
+  );
+  zip.file('Contents/header.xml', buildHeaderXml(), { compression: 'DEFLATE' });
+  zip.file('Contents/section0.xml', buildAnnualReportSectionXml(report), {
+    compression: 'DEFLATE',
+  });
+  zip.file('Preview/PrvText.txt', `${report.reportTitle}\n\n${report.executiveSummary}`, {
+    compression: 'DEFLATE',
+  });
+
+  return zip.generateAsync({ type: 'uint8array', mimeType: HWPX_MIMETYPE });
+}
+
+export async function buildAnnualReportHwpxBlob(report: AnnualReportDraft): Promise<Blob> {
+  const bytes = await buildAnnualReportHwpxBytes(report);
   return new Blob([bytes as BlobPart], { type: HWPX_MIMETYPE });
 }
 
@@ -109,22 +226,41 @@ ${figuresHtml}${tagsHtml}
 }
 
 /**
- * Bundles the .hwpx Press Release, all privacy-redacted safe JPEGs, captions/alt guide,
- * and Homepage HTML into a single ready-to-submit ZIP archive.
+ * Bundles .hwpx Press Release + Case Study .hwpx + safe JPEGs + captions/alt + Homepage HTML +
+ * Parent/Multilingual notice + optional CardNews PNGs into one ZIP archive.
  */
 export async function buildSafePressKitZipBlob(
   profile: SchoolPressProfile,
   pressKit: PressKitPackage,
   photos: AuditedPhoto[],
+  options: Partial<HwpxExportOptions> = {},
+  cardNewsSlides: Array<{ fileName: string; dataUrl: string }> = [],
 ): Promise<Blob> {
+  const { default: JSZip } = await import('jszip');
   const bundle = new JSZip();
-  const safeBaseName = sanitizeFileSlug(`${profile.schoolName}_보도자료_${pressKit.pressRelease.headline.slice(0, 22)}`);
+  const safeBaseName = sanitizeFileSlug(
+    `${profile.schoolName}_보도자료_${pressKit.pressRelease.headline.slice(0, 22)}`,
+  );
 
-  // 1. Official .hwpx press release
-  const hwpxBytes = await buildPressReleaseHwpxBytes(profile, pressKit.pressRelease);
+  // 1. Official .hwpx press release (honors embedPhotos & templatePreset)
+  const hwpxBytes = await buildPressReleaseHwpxBytes(
+    profile,
+    pressKit.pressRelease,
+    photos,
+    options,
+  );
   bundle.file(`${safeBaseName}.hwpx`, hwpxBytes);
 
-  // 2. Redacted safe photos (photo_01_safe.jpg ...)
+  // 2. Best-practice case study .hwpx
+  if (pressKit.caseStudy) {
+    const caseBytes = await buildCaseStudyHwpxBytes(profile, pressKit.caseStudy);
+    bundle.file(
+      `${sanitizeFileSlug(`${profile.schoolName}_우수사례원고_${pressKit.caseStudy.title.slice(0, 18)}`)}.hwpx`,
+      caseBytes,
+    );
+  }
+
+  // 3. Redacted safe photos
   const photosFolder = bundle.folder('안전점검완료_사진');
   const captionGuideLines: string[] = [
     `[${profile.schoolName}] 행사 안전사진 캡션 및 웹접근성 대체텍스트(alt) 안내`,
@@ -146,18 +282,35 @@ export async function buildSafePressKitZipBlob(
 
     captionGuideLines.push(
       `■ ${safeName} (원본: ${photo.fileName})`,
-      `  - 초상권·개인정보 가림 처리: ${appliedCount}개 영역 적용됨`,
+      `  - 초상권·개인정보 가림 처리: ${appliedCount}개 영역 적용됨 (EXIF 위치정보 삭제 완료)`,
       `  - 보도자료 캡션: ${matchedCaption?.caption ?? photo.captionDraft}`,
       `  - 웹접근성 alt 대체텍스트: ${matchedCaption?.altText ?? photo.altText}`,
       '',
     );
   });
 
+  // 4. Optional CardNews PNG slides
+  if (cardNewsSlides.length > 0) {
+    const cardFolder = bundle.folder('SNS_카드뉴스_PNG');
+    cardNewsSlides.forEach((slide) => {
+      const b64 = slide.dataUrl.split(',')[1];
+      if (cardFolder && b64) {
+        cardFolder.file(slide.fileName, b64, { base64: true });
+      }
+    });
+  }
+
+  // 5. Text & HTML guides (including multilingual translations if generated)
+  const translationBlock =
+    pressKit.parentSns.translations && pressKit.parentSns.translations.length > 0
+      ? '\n\n====================================================================\n[다문화 가정 다국어 안내]\n' +
+        pressKit.parentSns.translations
+          .map((t) => `\n■ ${t.languageLabel}\n${t.title}\n${t.body}`)
+          .join('\n')
+      : '';
+
   bundle.file('사진_캡션_및_대체텍스트_안내.txt', captionGuideLines.join('\n'));
-  bundle.file(
-    '홈페이지_포토뉴스_HTML.html',
-    buildHomepageNewsHtml(pressKit.homepageNews, photos),
-  );
+  bundle.file('홈페이지_포토뉴스_HTML.html', buildHomepageNewsHtml(pressKit.homepageNews, photos));
   bundle.file(
     '학부모_알림장_및_SNS_문구.txt',
     [
@@ -165,6 +318,7 @@ export async function buildSafePressKitZipBlob(
       `제목: ${pressKit.parentSns.hiclassTitle}`,
       '',
       pressKit.parentSns.hiclassBody,
+      translationBlock,
       '',
       '--------------------------------------------------------------------',
       '[학교 공식 SNS 홍보 문구]',

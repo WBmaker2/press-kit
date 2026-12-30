@@ -1,4 +1,8 @@
-export type PiiWarningType = 'mobile_phone' | 'resident_id' | 'personal_email';
+export type PiiWarningType =
+  | 'mobile_phone'
+  | 'resident_id'
+  | 'personal_email'
+  | 'student_name';
 
 export interface ContactPiiFinding {
   type: PiiWarningType;
@@ -11,6 +15,7 @@ export interface ContactPiiFinding {
 export interface ContactPiiCheckResult {
   hasRisk: boolean;
   hasMobilePhone: boolean;
+  hasStudentName: boolean;
   findings: ContactPiiFinding[];
 }
 
@@ -20,9 +25,36 @@ const MOBILE_PHONE_REGEX = /\b01[016789](?:[\s.-]?\d{3,4})(?:[\s.-]?\d{4})\b/g;
 // Matches Korean Resident Registration Number pattern: 6 digits - [1-4]6 digits
 const RESIDENT_ID_REGEX = /\b\d{6}[-\s]?[1-4]\d{6}\b/g;
 
-// Matches typical personal email domains (naver, gmail, daum, hanmail, kakao, nate) rather than korea.kr / school domain
+// Matches typical personal email domains
 const PERSONAL_EMAIL_REGEX =
   /\b[A-Za-z0-9._%+-]+@(?:naver\.com|gmail\.com|daum\.net|hanmail\.net|kakao\.com|nate\.com)\b/gi;
+
+// Matches Korean student class + full name patterns like "5학년 2반 김민수", "5학년 2반 김민수 학생", "3-4 이서연"
+// Avoids false positives on generic words like "참여", "전체", "대표", "회장", "부회장", "담임", "선생님"
+const STUDENT_CLASS_NAME_REGEX =
+  /([1-6]학년\s*\d{1,2}반|\d{1,2}-\d{1,2})\s+([가-힣]{2,4})(?:\s*(학생|어린이|군|양))?/g;
+
+const NON_NAME_WORDS = new Set([
+  '학생',
+  '학생들',
+  '어린이',
+  '참여',
+  '전체',
+  '대표',
+  '교실',
+  '담임',
+  '교사',
+  '선생님',
+  '학부모',
+  '모둠',
+  '친구들',
+  '명렬표',
+  '재학생',
+  '수업',
+  '활동',
+  '발표',
+  '대상',
+]);
 
 // Standard Korean landline/school main number (02, 031~064, 070)
 const SCHOOL_LANDLINE_REGEX = /^(?:02|0[3-6][1-5]|070)[-\s.]?\d{3,4}[-\s.]?\d{4}$/;
@@ -77,7 +109,7 @@ export function validateSchoolContactPhone(phone: string): {
 }
 
 /**
- * Scans arbitrary text fields (press release body, contact line, parent notice) for leaked personal PII.
+ * Scans arbitrary text fields for leaked personal PII (010, RRN, personal email, student class+name).
  */
 export function scanTextForContactPii(
   fields: Array<{ label: string; text: string }>,
@@ -120,18 +152,49 @@ export function scanTextForContactPii(
         suggestion: '공식 기관 이메일(@korea.kr 등) 또는 학교 대표 연락처 사용을 권장합니다.',
       });
     }
+
+    STUDENT_CLASS_NAME_REGEX.lastIndex = 0;
+    while ((m = STUDENT_CLASS_NAME_REGEX.exec(content)) !== null) {
+      const candidateName = m[2];
+      if (!NON_NAME_WORDS.has(candidateName) && !candidateName.endsWith('명')) {
+        findings.push({
+          type: 'student_name',
+          matchedText: m[0],
+          fieldLabel: field.label,
+          message: `[${field.label}]에서 학생 학반·실명(${m[0]}) 노출이 감지되었습니다.`,
+          suggestion: '대외 홍보물에는 "5학년 참여 학생" 형태로 익명화하는 것을 권장합니다.',
+        });
+      }
+    }
   }
 
   return {
     hasRisk: findings.length > 0,
     hasMobilePhone: findings.some((f) => f.type === 'mobile_phone'),
+    hasStudentName: findings.some((f) => f.type === 'student_name'),
     findings,
   };
 }
 
 /**
- * Replaces detected 010 personal mobile numbers in text with the configured school phone number
- * (or a safe placeholder if none is configured).
+ * Anonymizes detected Korean student class+name patterns (e.g., "5학년 2반 김민수 학생" -> "5학년 참여 학생").
+ */
+export function anonymizeStudentNames(text: string): string {
+  return text.replace(
+    STUDENT_CLASS_NAME_REGEX,
+    (fullMatch, classPart: string, candidateName: string) => {
+      if (NON_NAME_WORDS.has(candidateName) || candidateName.endsWith('명')) {
+        return fullMatch;
+      }
+      const gradeMatch = classPart.match(/^(\d)/);
+      const gradeLabel = gradeMatch ? `${gradeMatch[1]}학년` : '참여';
+      return `${gradeLabel} 참여 학생`;
+    },
+  );
+}
+
+/**
+ * Replaces detected 010 personal mobile numbers in text with the configured school phone number.
  */
 export function sanitizePersonalMobileNumbers(text: string, fallbackSchoolPhone?: string): string {
   const replacement =

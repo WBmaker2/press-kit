@@ -1,4 +1,9 @@
-import type { NormalizedBBox, PrivacyRiskBox, RedactionMode } from '../../types/pressKit';
+import type {
+  NormalizedBBox,
+  PrivacyRiskBox,
+  RedactionMode,
+  StickerStyle,
+} from '../../types/pressKit';
 
 export interface PixelRect {
   x: number;
@@ -6,6 +11,16 @@ export interface PixelRect {
   width: number;
   height: number;
 }
+
+export const STICKER_META: Record<
+  StickerStyle,
+  { emoji: string; label: string; bg: string; ring: string }
+> = {
+  smile: { emoji: '😊', label: '미소', bg: '#FEF3C7', ring: '#F59E0B' },
+  sprout: { emoji: '🌱', label: '새싹', bg: '#DCFCE7', ring: '#16A34A' },
+  star: { emoji: '⭐', label: '별', bg: '#E0F2FE', ring: '#0284C7' },
+  school: { emoji: '🏫', label: '학교', bg: '#EDE9FE', ring: '#4F46E5' },
+};
 
 /**
  * Converts a normalized [ymin, xmin, ymax, xmax] (0..1000) bbox into clamped pixel coordinates.
@@ -37,7 +52,6 @@ export function normalizedBBoxToPixelRect(
 /**
  * Pure pixel-level mosaic transformation on a flat RGBA Uint8ClampedArray buffer.
  * Leaves all pixels strictly outside the given bbox untouched.
- * Works identically in browser Canvas ImageData and headless unit tests.
  */
 export function applyMosaicToRgbaBuffer(
   rgba: Uint8ClampedArray,
@@ -99,8 +113,7 @@ export function applyMosaicToRgbaBuffer(
 }
 
 /**
- * Pure separable box-blur approximation of Gaussian blur inside a normalized bbox.
- * Leaves pixels outside the bbox strictly unchanged.
+ * Pure separable box-blur approximation of Gaussian blur inside a rectangular normalized bbox.
  */
 export function applyBlurToRgbaBuffer(
   rgba: Uint8ClampedArray,
@@ -118,10 +131,8 @@ export function applyBlurToRgbaBuffer(
   const endY = rect.y + rect.height;
   const endX = rect.x + rect.width;
 
-  // Two-pass separable blur inside rect
   const temp = new Uint8ClampedArray(output);
 
-  // Horizontal pass
   for (let py = rect.y; py < endY; py++) {
     for (let px = rect.x; px < endX; px++) {
       let sr = 0;
@@ -147,7 +158,6 @@ export function applyBlurToRgbaBuffer(
     }
   }
 
-  // Vertical pass
   for (let py = rect.y; py < endY; py++) {
     for (let px = rect.x; px < endX; px++) {
       let sr = 0;
@@ -177,6 +187,84 @@ export function applyBlurToRgbaBuffer(
 }
 
 /**
+ * Applies soft blur strictly inside the inscribed ellipse of the bbox (ideal for faces).
+ * Corner pixels inside the bounding box but outside the ellipse remain completely untouched.
+ */
+export function applyEllipseBlurToRgbaBuffer(
+  rgba: Uint8ClampedArray,
+  imageWidth: number,
+  imageHeight: number,
+  bbox: NormalizedBBox,
+  radius = 10,
+): Uint8ClampedArray<ArrayBuffer> {
+  const blurredRect = applyBlurToRgbaBuffer(rgba, imageWidth, imageHeight, bbox, radius);
+  const output = new Uint8ClampedArray(rgba.length);
+  output.set(rgba);
+
+  const rect = normalizedBBoxToPixelRect(bbox, imageWidth, imageHeight);
+  if (rect.width <= 0 || rect.height <= 0) return output;
+
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  const rx = Math.max(1, rect.width / 2);
+  const ry = Math.max(1, rect.height / 2);
+  const endY = rect.y + rect.height;
+  const endX = rect.x + rect.width;
+
+  for (let py = rect.y; py < endY; py++) {
+    const dy = (py + 0.5 - cy) / ry;
+    const dy2 = dy * dy;
+    for (let px = rect.x; px < endX; px++) {
+      const dx = (px + 0.5 - cx) / rx;
+      const dist2 = dx * dx + dy2;
+      if (dist2 <= 1.0) {
+        const idx = (py * imageWidth + px) * 4;
+        // Soft edge feather between 0.78 and 1.0
+        const blend = dist2 <= 0.78 ? 1 : (1.0 - dist2) / 0.22;
+        output[idx] = Math.round(rgba[idx] * (1 - blend) + blurredRect[idx] * blend);
+        output[idx + 1] = Math.round(rgba[idx + 1] * (1 - blend) + blurredRect[idx + 1] * blend);
+        output[idx + 2] = Math.round(rgba[idx + 2] * (1 - blend) + blurredRect[idx + 2] * blend);
+        output[idx + 3] = Math.round(rgba[idx + 3] * (1 - blend) + blurredRect[idx + 3] * blend);
+      }
+    }
+  }
+
+  return output;
+}
+
+/**
+ * Draws a clean school-friendly circular badge sticker over a privacy risk rect.
+ */
+export function drawStickerOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  rect: PixelRect,
+  style: StickerStyle = 'smile',
+): void {
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const meta = STICKER_META[style] ?? STICKER_META.smile;
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  const rx = rect.width / 2;
+  const ry = rect.height / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, Math.max(8, rx), Math.max(8, ry), 0, 0, Math.PI * 2);
+  ctx.fillStyle = meta.bg;
+  ctx.fill();
+  ctx.lineWidth = Math.max(2, Math.min(rx, ry) * 0.12);
+  ctx.strokeStyle = meta.ring;
+  ctx.stroke();
+
+  const fontSize = Math.max(14, Math.round(Math.min(rect.width, rect.height) * 0.62));
+  ctx.font = `${fontSize}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(meta.emoji, cx, cy + fontSize * 0.04);
+  ctx.restore();
+}
+
+/**
  * Loads an HTMLImageElement from a data URL or object URL.
  */
 export function loadImageElement(src: string): Promise<HTMLImageElement> {
@@ -191,6 +279,7 @@ export function loadImageElement(src: string): Promise<HTMLImageElement> {
 
 /**
  * Compresses an uploaded image file to max 1600px on the longest edge (JPEG 0.88).
+ * Re-encoding through HTML5 Canvas automatically strips EXIF GPS & camera metadata.
  */
 export async function compressPhotoFile(
   file: File,
@@ -200,6 +289,7 @@ export async function compressPhotoFile(
   base64: string;
   width: number;
   height: number;
+  exifStripped: boolean;
 }> {
   const objectUrl = URL.createObjectURL(file);
   try {
@@ -218,20 +308,46 @@ export async function compressPhotoFile(
     const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
     const base64 = dataUrl.split(',')[1] ?? '';
 
-    return { dataUrl, base64, width, height };
+    return { dataUrl, base64, width, height, exifStripped: true };
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
 }
 
 /**
+ * Downscales a safeDataUrl for compact IndexedDB history persistence.
+ */
+export async function createCompactStorageDataUrl(
+  dataUrl: string,
+  maxDimension = 760,
+): Promise<string> {
+  try {
+    const img = await loadImageElement(dataUrl);
+    const scale = Math.min(1, maxDimension / Math.max(img.naturalWidth, img.naturalHeight));
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } catch {
+    return dataUrl;
+  }
+}
+
+/**
  * Renders an image with all applied privacyRisk boxes redacted locally via HTML5 Canvas.
+ * Supports pixel mosaic, soft rectangular blur, natural ellipse blur, and school-friendly stickers.
  */
 export async function renderRedactedPhotoDataUrl(
   originalDataUrl: string,
   risks: PrivacyRiskBox[],
   defaultMode: RedactionMode = 'mosaic',
   strength = 16,
+  stickerStyle: StickerStyle = 'smile',
 ): Promise<string> {
   const activeRisks = risks.filter((r) => r.applied);
   if (activeRisks.length === 0) {
@@ -246,24 +362,49 @@ export async function renderRedactedPhotoDataUrl(
   if (!ctx) throw new Error('Canvas 2D 컨텍스트를 초기화할 수 없습니다.');
 
   ctx.drawImage(img, 0, 0);
-  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  let buffer = new Uint8ClampedArray(imageData.data);
 
-  // Scale block/blur proportionally to image size so 1600px images stay strongly redacted
-  const sizeFactor = Math.max(1, Math.min(canvas.width, canvas.height) / 600);
-  const scaledStrength = Math.max(6, Math.round(strength * sizeFactor));
+  const pixelRisks = activeRisks.filter((r) => (r.mode ?? defaultMode) !== 'sticker');
+  const stickerRisks = activeRisks.filter((r) => (r.mode ?? defaultMode) === 'sticker');
 
-  for (const risk of activeRisks) {
-    const mode = risk.mode ?? defaultMode;
-    if (mode === 'blur') {
-      buffer = applyBlurToRgbaBuffer(buffer, canvas.width, canvas.height, risk.bbox, Math.round(scaledStrength * 0.75));
-    } else {
-      buffer = applyMosaicToRgbaBuffer(buffer, canvas.width, canvas.height, risk.bbox, scaledStrength);
+  if (pixelRisks.length > 0) {
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let buffer: Uint8ClampedArray<ArrayBuffer> = new Uint8ClampedArray(imageData.data.length);
+    buffer.set(imageData.data);
+
+    const sizeFactor = Math.max(1, Math.min(canvas.width, canvas.height) / 600);
+    const scaledStrength = Math.max(6, Math.round(strength * sizeFactor));
+
+    for (const risk of pixelRisks) {
+      const mode = risk.mode ?? defaultMode;
+      if (mode === 'blur') {
+        buffer = applyBlurToRgbaBuffer(
+          buffer,
+          canvas.width,
+          canvas.height,
+          risk.bbox,
+          Math.round(scaledStrength * 0.75),
+        );
+      } else if (mode === 'ellipse-blur') {
+        buffer = applyEllipseBlurToRgbaBuffer(
+          buffer,
+          canvas.width,
+          canvas.height,
+          risk.bbox,
+          Math.round(scaledStrength * 0.85),
+        );
+      } else {
+        buffer = applyMosaicToRgbaBuffer(buffer, canvas.width, canvas.height, risk.bbox, scaledStrength);
+      }
     }
+
+    const nextImageData = new ImageData(buffer, canvas.width, canvas.height);
+    ctx.putImageData(nextImageData, 0, 0);
   }
 
-  const nextImageData = new ImageData(buffer, canvas.width, canvas.height);
-  ctx.putImageData(nextImageData, 0, 0);
+  for (const risk of stickerRisks) {
+    const rect = normalizedBBoxToPixelRect(risk.bbox, canvas.width, canvas.height);
+    drawStickerOnCanvas(ctx, rect, stickerStyle);
+  }
 
   return canvas.toDataURL('image/jpeg', 0.9);
 }

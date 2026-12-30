@@ -3,17 +3,27 @@ import {
   Check,
   Copy,
   FileDown,
+  ImagePlus,
+  Loader2,
   PackageCheck,
   Plus,
   Printer,
   ShieldAlert,
+  Sparkles,
   Trash2,
+  Wand2,
 } from 'lucide-react';
-import { buildPreviewPlainText } from '../../services/export/templates/pressSectionXml';
+import {
+  buildPreviewPlainText,
+  TEMPLATE_PRESET_META,
+} from '../../services/export/templates/pressSectionXml';
 import { sanitizePersonalMobileNumbers } from '../../services/parsers/contactPiiGuard';
 import type {
   AuditedPhoto,
+  HeadlineSuggestion,
+  HwpxExportOptions,
   PressReleaseDraft,
+  PressReleaseTemplatePreset,
   SchoolPressProfile,
 } from '../../types/pressKit';
 
@@ -21,9 +31,16 @@ interface PressReleaseTabProps {
   profile: SchoolPressProfile;
   draft: PressReleaseDraft;
   photos: AuditedPhoto[];
+  hwpxOptions: HwpxExportOptions;
+  onChangeHwpxOptions: (next: HwpxExportOptions) => void;
   onChangeDraft: (next: PressReleaseDraft) => void;
   onExportHwpx: () => Promise<void>;
   onExportZip: () => Promise<void>;
+  onSuggestHeadlines: () => Promise<void>;
+  headlineSuggestions: HeadlineSuggestion[];
+  isSuggestingHeadlines: boolean;
+  onRewriteLead: (instruction: string) => Promise<void>;
+  isRewritingLead: boolean;
   isExporting: boolean;
   hasPhonePiiRisk: boolean;
   onOpenSettings: () => void;
@@ -33,9 +50,16 @@ export function PressReleaseTab({
   profile,
   draft,
   photos,
+  hwpxOptions,
+  onChangeHwpxOptions,
   onChangeDraft,
   onExportHwpx,
   onExportZip,
+  onSuggestHeadlines,
+  headlineSuggestions,
+  isSuggestingHeadlines,
+  onRewriteLead,
+  isRewritingLead,
   isExporting,
   hasPhonePiiRisk,
   onOpenSettings,
@@ -97,14 +121,50 @@ export function PressReleaseTab({
 
   const safePhone = sanitizePersonalMobileNumbers(profile.schoolPhone, profile.schoolPhone);
   const photoMap = new Map(photos.map((p) => [p.id, p]));
+  const presetMeta = TEMPLATE_PRESET_META[hwpxOptions.templatePreset] ?? TEMPLATE_PRESET_META.standard;
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E5E1D6] bg-[#FAF9F5] px-4 py-3">
-        <p className="text-xs font-medium text-[#475569]">
-          아래 A4 보도자료 서식에서 제목·리드·본문·소감·캡션을 직접 수정하면 <strong>.hwpx</strong>와 <strong>ZIP</strong>에 그대로 반영됩니다.
-        </p>
+      {/* HWPX Preset + Photo Embed Options + Actions Toolbar */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E1D6] bg-[#FAF9F5] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="hwpx-preset" className="font-bold text-[#1E3A5F]">
+              교육청 양식:
+            </label>
+            <select
+              id="hwpx-preset"
+              value={hwpxOptions.templatePreset}
+              onChange={(e) =>
+                onChangeHwpxOptions({
+                  ...hwpxOptions,
+                  templatePreset: e.target.value as PressReleaseTemplatePreset,
+                })
+              }
+              className="rounded-lg border border-[#D4CFC3] bg-white px-2.5 py-1.5 text-xs font-bold text-[#1A1D23]"
+            >
+              {(Object.keys(TEMPLATE_PRESET_META) as PressReleaseTemplatePreset[]).map((key) => (
+                <option key={key} value={key}>
+                  {TEMPLATE_PRESET_META[key].label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F6E6E]/30 bg-white px-2.5 py-1.5 font-bold text-[#0F6E6E]">
+            <input
+              type="checkbox"
+              checked={hwpxOptions.embedPhotos}
+              onChange={(e) =>
+                onChangeHwpxOptions({ ...hwpxOptions, embedPhotos: e.target.checked })
+              }
+              className="accent-[#0F6E6E]"
+            />
+            <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+            안전사진 .hwpx 본문 직접 내장
+          </label>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -116,7 +176,7 @@ export function PressReleaseTab({
             ) : (
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            {copied ? '텍스트 복사됨' : '전문 텍스트 복사'}
+            {copied ? '복사됨' : '텍스트 복사'}
           </button>
           <button
             type="button"
@@ -142,22 +202,84 @@ export function PressReleaseTab({
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F6E6E] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0B5757] disabled:opacity-50"
           >
             <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            보도자료 + 안전사진 ZIP
+            올인원 ZIP
           </button>
         </div>
       </div>
 
+      {/* Headline 3-Alternative AI Recommender Strip */}
+      <div className="no-print mx-auto max-w-[820px] rounded-xl border border-[#CBD5E1] bg-white p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#1E3A5F]">
+            <Sparkles className="h-4 w-4 text-[#0F6E6E]" aria-hidden="true" />
+            AI 부분 편집 도구: 언론 채택률을 높이는 헤드라인 3안 추천 &amp; 리드문 다듬기
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isSuggestingHeadlines}
+              onClick={() => void onSuggestHeadlines()}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#EDF2F7] px-2.5 py-1.5 text-xs font-bold text-[#1E3A5F] hover:bg-[#E2E8F0] disabled:opacity-50"
+            >
+              {isSuggestingHeadlines ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              헤드라인 3안 추천
+            </button>
+            <button
+              type="button"
+              disabled={isRewritingLead}
+              onClick={() =>
+                void onRewriteLead('육하원칙은 유지하되 20% 더 간결하고 힘 있는 언론 기사 리드문으로 다듬어줘.')
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-[#D4CFC3] bg-white px-2.5 py-1.5 text-xs font-bold text-[#334155] hover:bg-[#F5F3EE] disabled:opacity-50"
+            >
+              {isRewritingLead ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Wand2 className="h-3.5 w-3.5 text-[#0F6E6E]" aria-hidden="true" />
+              )}
+              리드문 20% 압축
+            </button>
+          </div>
+        </div>
+
+        {headlineSuggestions.length > 0 && (
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {headlineSuggestions.map((s) => (
+              <button
+                key={s.style}
+                type="button"
+                onClick={() =>
+                  onChangeDraft({ ...draft, headline: s.headline, subheadline: s.subheadline })
+                }
+                className="rounded-lg border border-[#E2DFD5] bg-[#FAF9F5] p-2.5 text-left transition hover:border-[#1E3A5F] hover:bg-[#F3F6FA]"
+              >
+                <span className="inline-block rounded bg-[#1E3A5F] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {s.styleLabel}
+                </span>
+                <p className="mt-1.5 text-xs font-extrabold leading-snug text-[#1A1D23]">
+                  {s.headline}
+                </p>
+                <p className="mt-1 text-[11px] leading-snug text-[#64748B]">{s.subheadline}</p>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* A4 Official Education Office Press Release Sheet */}
       <article className="press-sheet print-only-sheet mx-auto max-w-[820px] rounded-xl p-6 sm:p-10">
-        {/* Top Official Banner Table */}
         <table className="w-full border-collapse border-2 border-[#1E3A5F] text-xs">
           <tbody>
             <tr>
               <th
                 colSpan={4}
-                className="border-b-2 border-[#1E3A5F] bg-[#E8EEF6] py-3 text-center font-serif text-xl font-black tracking-[0.35em] text-[#1E3A5F]"
+                className="border-b-2 border-[#1E3A5F] bg-[#E8EEF6] py-3 text-center font-serif text-lg font-black tracking-[0.2em] text-[#1E3A5F] sm:text-xl"
               >
-                [ 보 도 자 료 ]
+                {presetMeta.bannerTitle}
               </th>
             </tr>
             <tr className="border-b border-[#CBD5E1]">
@@ -189,7 +311,9 @@ export function PressReleaseTab({
                   <span>
                     {profile.department} {profile.contactRole} (☎ {safePhone}) &nbsp;|&nbsp; 사진자료:{' '}
                     <strong>
-                      {draft.photoCaptions.length > 0 ? `있음(${draft.photoCaptions.length}매)` : '없음'}
+                      {draft.photoCaptions.length > 0
+                        ? `있음(${draft.photoCaptions.length}매${hwpxOptions.embedPhotos ? ', HWPX 본문 내장' : ''})`
+                        : '없음'}
                     </strong>
                   </span>
                   {hasPhonePiiRisk && (
@@ -346,7 +470,8 @@ export function PressReleaseTab({
         {draft.photoCaptions.length > 0 && (
           <div className="mt-7 border-t border-[#E2DFD5] pt-5">
             <h3 className="mb-3 text-sm font-extrabold text-[#1E3A5F]">
-              붙임 &nbsp;행사 현장 사진 자료 (초상권·개인정보 안전점검 완료)
+              붙임 &nbsp;행사 현장 사진 자료 (초상권·개인정보 안전점검 완료
+              {hwpxOptions.embedPhotos ? ' · .hwpx 본문 직접 내장' : ''})
             </h3>
             <table className="w-full border-collapse border border-[#CBD5E1] text-xs">
               <thead>

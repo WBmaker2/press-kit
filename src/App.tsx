@@ -2,11 +2,13 @@ import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  Award,
   Bell,
   BookmarkPlus,
   CheckCircle2,
   FileDown,
   Globe,
+  Images,
   KeyRound,
   Newspaper,
   PackageCheck,
@@ -14,11 +16,14 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  UserCheck,
 } from 'lucide-react';
 import { EventInputPanel } from './components/EventInputPanel';
 import { HistoryDialog } from './components/HistoryDialog';
 import { PhotoPrivacyEditor } from './components/PhotoPrivacyEditor';
 import { SettingsDialog } from './components/SettingsDialog';
+import { CardNewsTab } from './components/tabs/CardNewsTab';
+import { CaseStudyTab } from './components/tabs/CaseStudyTab';
 import { HomepageNewsTab } from './components/tabs/HomepageNewsTab';
 import { ParentSnsTab } from './components/tabs/ParentSnsTab';
 import { PressReleaseTab } from './components/tabs/PressReleaseTab';
@@ -26,9 +31,11 @@ import { usePressKitStudio, type WorkflowStep } from './hooks/usePressKitStudio'
 import type { StudioChannelTab } from './types/pressKit';
 
 const CHANNEL_TABS: Array<{ id: StudioChannelTab; label: string; sub: string }> = [
-  { id: 'press-release', label: '교육청 보도자료 (.hwpx)', sub: '공문 표준 서식' },
-  { id: 'homepage-news', label: '홈페이지 포토뉴스', sub: '웹접근성 alt · HTML' },
-  { id: 'parent-sns', label: '학부모 알림장 · SNS', sub: '하이클래스 · 인스타' },
+  { id: 'press-release', label: '교육청 보도자료', sub: '사진내장 .hwpx' },
+  { id: 'homepage-news', label: '홈페이지 포토뉴스', sub: '웹접근성 alt' },
+  { id: 'parent-sns', label: '학부모 알림장·SNS', sub: '다국어 번역' },
+  { id: 'case-study', label: '우수사례 원고', sub: '공모·장학자료' },
+  { id: 'card-news', label: 'SNS 카드뉴스', sub: '로컬 PNG 4장' },
 ];
 
 export default function App() {
@@ -56,13 +63,13 @@ export default function App() {
     {
       num: 2,
       title: '2. 초상권 안전점검',
-      desc: 'AI Zoom & 로컬 모자이크',
+      desc: 'AI Zoom · 모자이크/타원/스티커',
       enabled: studio.photos.length > 0,
     },
     {
       num: 3,
-      title: '3. 3채널 스튜디오',
-      desc: '보도자료·포토뉴스·알림장',
+      title: '3. 5채널 홍보 스튜디오',
+      desc: '보도자료·포토·알림장·우수사례·카드뉴스',
       enabled: Boolean(studio.pressKit),
     },
   ];
@@ -72,7 +79,6 @@ export default function App() {
       {/* Editorial Top Header */}
       <header className="no-print sticky top-0 z-30 border-b border-[#DDD8CC] bg-[#FAF9F5]/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          {/* Brand Wordmark */}
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1E3A5F] text-white shadow-sm">
               <Newspaper className="h-5 w-5" aria-hidden="true" />
@@ -85,14 +91,16 @@ export default function App() {
                 <span className="rounded-full bg-[#EDF2F7] px-2 py-0.5 text-[10px] font-bold text-[#1E3A5F]">
                   {studio.schoolProfile.schoolName}
                 </span>
+                <span className="hidden rounded-full bg-[#CCFBF1] px-2 py-0.5 text-[10px] font-bold text-[#0F6E6E] sm:inline">
+                  v2.0 홍보 허브
+                </span>
               </div>
               <p className="text-[11px] font-medium text-[#525B69]">
-                학교 특색활동 → 교육청 보도자료 · 포토뉴스 · 알림장 3채널 변환기
+                학교 특색활동 → 보도자료(.hwpx) · 포토뉴스 · 다국어 알림장 · 우수사례 · 카드뉴스
               </p>
             </div>
           </div>
 
-          {/* Utility Actions */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -109,7 +117,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CFC3] bg-white px-3 py-1.5 text-xs font-bold text-[#334155] hover:bg-[#F5F3EE]"
             >
               <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-              보관함 ({studio.records.length})
+              보관함·연간보고 ({studio.records.length})
             </button>
 
             <button
@@ -158,7 +166,10 @@ export default function App() {
                       </div>
                     </div>
                     {isCurrent && (
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#1E3A5F]" aria-hidden="true" />
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#1E3A5F]"
+                        aria-hidden="true"
+                      />
                     )}
                   </button>
                 </li>
@@ -168,9 +179,7 @@ export default function App() {
         </nav>
       </header>
 
-      {/* Main Content Container */}
       <main className="mx-auto max-w-7xl space-y-5 px-4 pt-6 sm:px-6">
-        {/* Live Status & Error Banners */}
         {studio.statusMessage && (
           <div
             role="status"
@@ -229,10 +238,14 @@ export default function App() {
             onToggleRisk={studio.toggleRiskApplied}
             onApplyAllRisks={studio.applyAllRisksForPhoto}
             onAddManualBox={studio.addManualRiskBox}
+            onUpdateRiskBox={studio.updateRiskBox}
             onDeleteRisk={studio.deleteRiskBox}
+            onReplaceRisks={studio.replacePhotoRisks}
             onUpdateRedactionSettings={studio.updatePhotoRedactionSettings}
             onUpdateMetadata={studio.updatePhotoMetadata}
             onRerunStage1Audit={studio.runStage1PhotoAudit}
+            onRerunSinglePhotoAudit={studio.runSinglePhotoAudit}
+            onCancelAudit={studio.cancelStage1Audit}
             onProceedStage2={studio.runStage2GeneratePressKit}
             onBackToInput={() => studio.setStep(1)}
             isAuditing={studio.isAuditingPhotos}
@@ -242,27 +255,37 @@ export default function App() {
           />
         )}
 
-        {/* STEP 3: 3-Tab Multi-Channel Studio */}
+        {/* STEP 3: 5-Tab Multi-Channel Studio */}
         {studio.step === 3 && studio.pressKit && (
-          <section aria-label="3채널 홍보 스튜디오" className="space-y-5">
+          <section aria-label="5채널 홍보 스튜디오" className="space-y-5">
             {/* Global Guard + Export Header Bar */}
             <div className="no-print press-sheet flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4">
               <div className="flex flex-wrap items-center gap-3">
                 {studio.livePiiCheck.hasRisk ? (
                   <div
                     role="alert"
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-bold text-[#991B1B]"
+                    className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-bold text-[#991B1B]"
                   >
                     <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>
-                      개인정보(010/이메일 등) {studio.livePiiCheck.findings.length}건 감지 —{' '}
+                      개인정보 {studio.livePiiCheck.findings.length}건 감지 —{' '}
                       {studio.livePiiCheck.findings[0]?.message}
                     </span>
+                    {studio.livePiiCheck.hasStudentName && (
+                      <button
+                        type="button"
+                        onClick={studio.anonymizeAllDraftStudentNames}
+                        className="inline-flex items-center gap-1 rounded bg-[#B91C1C] px-2 py-0.5 text-[11px] text-white hover:bg-[#991B1B]"
+                      >
+                        <UserCheck className="h-3 w-3" aria-hidden="true" />
+                        학생 실명 일괄 익명화
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-2 text-xs font-bold text-[#166534]">
                     <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                    연락처 PII 가드 통과 (010 개인번호 없음)
+                    연락처·학생 실명 PII 가드 통과
                   </div>
                 )}
 
@@ -296,12 +319,11 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F6E6E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0B5757] disabled:opacity-50"
                 >
                   <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  일괄 ZIP 패키지
+                  올인원 ZIP 패키지
                 </button>
               </div>
             </div>
 
-            {/* Fact Check Notes */}
             {studio.pressKit.factCheckNotes.length > 0 && (
               <details className="no-print rounded-xl border border-[#CBD5E1] bg-white px-4 py-3 text-xs">
                 <summary className="cursor-pointer font-bold text-[#1E3A5F]">
@@ -315,13 +337,9 @@ export default function App() {
               </details>
             )}
 
-            {/* Accessible 3-Channel Tablist (Modern Web Guidance) */}
+            {/* Accessible 5-Channel Tablist */}
             <div className="no-print border-b border-[#DDD8CC]">
-              <div
-                role="tablist"
-                aria-label="홍보 채널 선택"
-                className="flex overflow-x-auto"
-              >
+              <div role="tablist" aria-label="홍보 채널 선택" className="flex overflow-x-auto">
                 {CHANNEL_TABS.map((tab, idx) => {
                   const selected = studio.activeTab === tab.id;
                   const Icon =
@@ -329,7 +347,11 @@ export default function App() {
                       ? Newspaper
                       : tab.id === 'homepage-news'
                         ? Globe
-                        : Bell;
+                        : tab.id === 'parent-sns'
+                          ? Bell
+                          : tab.id === 'case-study'
+                            ? Award
+                            : Images;
                   return (
                     <button
                       key={tab.id}
@@ -343,15 +365,13 @@ export default function App() {
                       tabIndex={selected ? 0 : -1}
                       onKeyDown={(e) => handleTabKeyDown(e, idx)}
                       onClick={() => studio.setActiveTab(tab.id)}
-                      className={`flex shrink-0 items-center gap-2 px-5 py-3.5 text-sm font-bold transition ${
-                        selected
-                          ? 'text-[#1E3A5F]'
-                          : 'text-[#64748B] hover:text-[#1A1D23]'
+                      className={`flex shrink-0 items-center gap-2 px-4 py-3.5 text-sm font-bold transition ${
+                        selected ? 'text-[#1E3A5F]' : 'text-[#64748B] hover:text-[#1A1D23]'
                       }`}
                     >
                       <Icon className="h-4 w-4" aria-hidden="true" />
                       <span>{tab.label}</span>
-                      <span className="hidden rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#475569] md:inline">
+                      <span className="hidden rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#475569] xl:inline">
                         {tab.sub}
                       </span>
                     </button>
@@ -370,6 +390,8 @@ export default function App() {
                 profile={studio.schoolProfile}
                 draft={studio.pressKit.pressRelease}
                 photos={studio.photos}
+                hwpxOptions={studio.hwpxOptions}
+                onChangeHwpxOptions={studio.setHwpxOptions}
                 onChangeDraft={(nextDraft) =>
                   studio.setPressKit((prev) =>
                     prev ? { ...prev, pressRelease: nextDraft } : prev,
@@ -377,6 +399,11 @@ export default function App() {
                 }
                 onExportHwpx={studio.exportHwpxOnly}
                 onExportZip={studio.exportSafeBundleZip}
+                onSuggestHeadlines={studio.runSuggestHeadlines}
+                headlineSuggestions={studio.headlineSuggestions}
+                isSuggestingHeadlines={studio.isSuggestingHeadlines}
+                onRewriteLead={studio.runRewriteLead}
+                isRewritingLead={studio.isRewriting}
                 isExporting={studio.isExporting}
                 hasPhonePiiRisk={studio.contactPhoneValidation.isPersonalMobile}
                 onOpenSettings={() => setSettingsOpen(true)}
@@ -412,13 +439,47 @@ export default function App() {
                     prev ? { ...prev, parentSns: nextParentSns } : prev,
                   )
                 }
+                onTranslateNotice={studio.runTranslateNotice}
+                onRewriteNotice={studio.runRewriteNotice}
+                isTranslating={studio.isTranslating}
+                isRewriting={studio.isRewriting}
               />
+            </div>
+
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-case-study"
+              hidden={studio.activeTab !== 'case-study'}
+            >
+              <CaseStudyTab
+                profile={studio.schoolProfile}
+                caseStudy={studio.pressKit.caseStudy}
+                onChangeCaseStudy={(nextCase) =>
+                  studio.setPressKit((prev) => (prev ? { ...prev, caseStudy: nextCase } : prev))
+                }
+                onExportCaseStudyHwpx={studio.exportCaseStudyHwpx}
+                isExporting={studio.isExporting}
+              />
+            </div>
+
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-card-news"
+              hidden={studio.activeTab !== 'card-news'}
+            >
+              {studio.activeTab === 'card-news' && (
+                <CardNewsTab
+                  profile={studio.schoolProfile}
+                  pressKit={studio.pressKit}
+                  photos={studio.photos}
+                  onSlidesRendered={studio.setRenderedCardSlides}
+                />
+              )}
             </div>
           </section>
         )}
       </main>
 
-      {/* Native <dialog> Modals */}
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -434,6 +495,10 @@ export default function App() {
         records={studio.records}
         onRestore={studio.restoreHistoryRecord}
         onDelete={(id) => void studio.removeHistoryRecord(id)}
+        onExportRecordJson={studio.exportRecordJson}
+        onImportRecordJson={studio.importRecordJson}
+        onBuildAnnualReport={studio.buildAnnualReportFromRecords}
+        isBuildingAnnualReport={studio.isBuildingAnnualReport}
       />
     </div>
   );

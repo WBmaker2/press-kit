@@ -7,7 +7,16 @@ export type PrivacyRiskCategory =
 
 export type PrivacyRiskSeverity = 'high' | 'medium' | 'low';
 
-export type RedactionMode = 'mosaic' | 'blur';
+export type RedactionMode = 'mosaic' | 'blur' | 'ellipse-blur' | 'sticker';
+
+export type StickerStyle = 'smile' | 'sprout' | 'star' | 'school';
+
+export type PressReleaseTemplatePreset = 'standard' | 'gyeonggi' | 'seoul' | 'busan';
+
+export interface HwpxExportOptions {
+  embedPhotos: boolean;
+  templatePreset: PressReleaseTemplatePreset;
+}
 
 /**
  * Normalized bounding box in 0~1000 scale: [ymin, xmin, ymax, xmax]
@@ -22,7 +31,7 @@ export interface PrivacyRiskBox {
   severity: PrivacyRiskSeverity;
   /** [ymin, xmin, ymax, xmax] in 0..1000 */
   bbox: NormalizedBBox;
-  /** Whether redaction (mosaic/blur) is currently applied */
+  /** Whether redaction (mosaic/blur/ellipse/sticker) is currently applied */
   applied: boolean;
   /** Manual vs AI detected */
   source: 'ai' | 'manual';
@@ -39,6 +48,7 @@ export interface AuditedPhoto {
   safeDataUrl: string;
   width: number;
   height: number;
+  exifStripped: boolean;
   auditStatus: 'pending' | 'auditing' | 'audited' | 'error';
   auditError?: string;
   privacyRisks: PrivacyRiskBox[];
@@ -48,24 +58,26 @@ export interface AuditedPhoto {
   /** User explicitly checked off privacy safety review */
   safetyConfirmed: boolean;
   redactionMode: RedactionMode;
-  redactionStrength: number; // pixel block size (8~32) or blur radius
+  redactionStrength: number; // pixel block size (8~28) or blur radius
+  stickerStyle: StickerStyle;
 }
 
 export interface SchoolPressProfile {
   schoolName: string;
-  educationOffice: string; // e.g., 경기도교육청, 서울특별시교육청
+  educationOffice: string;
   slogan: string;
-  department: string; // e.g., 교무기획부, 연구정보부
-  contactRole: string; // e.g., 홍보담당 교사, 교무부장
-  schoolPhone: string; // 학교 대표/행정실 전화번호 (010 차단!)
+  department: string;
+  contactRole: string;
+  schoolPhone: string;
   homepageUrl: string;
+  defaultTemplatePreset?: PressReleaseTemplatePreset;
 }
 
 export interface EventInputData {
   eventTitle: string;
-  eventDate: string; // e.g., 2026. 10. 15.(목)
+  eventDate: string;
   eventLocation: string;
-  targetParticipants: string; // e.g., 전교생 420명 및 교직원
+  targetParticipants: string;
   planFileName?: string;
   planText: string;
   /** Optional raw PDF attachment (base64 without prefix) for multimodal Stage 2 */
@@ -77,12 +89,12 @@ export interface EventInputData {
 }
 
 export interface PressReleaseSection {
-  heading: string; // □ 핵심 내용
-  bullets: string[]; // ○ 세부 활동
+  heading: string;
+  bullets: string[];
 }
 
 export interface PressReleaseQuote {
-  speaker: string; // e.g., 학교장, 5학년 참여 학생
+  speaker: string;
   quote: string;
   isPlaceholder: boolean;
 }
@@ -117,11 +129,40 @@ export interface HomepagePhotoNewsDraft {
   tags: string[];
 }
 
+export type NoticeLanguageCode = 'en' | 'zh' | 'vi' | 'ja' | 'ru';
+
+export interface TranslatedNotice {
+  lang: NoticeLanguageCode;
+  languageLabel: string;
+  title: string;
+  body: string;
+}
+
 export interface ParentSnsDraft {
   hiclassTitle: string;
   hiclassBody: string;
   snsCaption: string;
   hashtags: string[];
+  translations?: TranslatedNotice[];
+}
+
+export interface CaseStudyDraft {
+  title: string;
+  subtitle: string;
+  background: string;
+  processSteps: Array<{
+    phase: string;
+    description: string;
+  }>;
+  studentGrowth: string;
+  outcomesAndSuggestions: string;
+}
+
+export interface HeadlineSuggestion {
+  style: 'impact' | 'educational' | 'student';
+  styleLabel: string;
+  headline: string;
+  subheadline: string;
 }
 
 export interface PressKitPackage {
@@ -130,6 +171,20 @@ export interface PressKitPackage {
   pressRelease: PressReleaseDraft;
   homepageNews: HomepagePhotoNewsDraft;
   parentSns: ParentSnsDraft;
+  caseStudy: CaseStudyDraft;
+}
+
+export interface SavedPhotoSnapshot {
+  id: string;
+  fileName: string;
+  altText: string;
+  sceneSummary: string;
+  captionDraft?: string;
+  safeDataUrl?: string;
+  width?: number;
+  height?: number;
+  riskCount: number;
+  appliedRiskCount: number;
 }
 
 export interface SavedPressRecord {
@@ -139,14 +194,31 @@ export interface SavedPressRecord {
   schoolName: string;
   eventInput: Omit<EventInputData, 'pdfBase64'>;
   pressKit: PressKitPackage;
-  photoMeta: Array<{
-    id: string;
-    fileName: string;
-    altText: string;
-    sceneSummary: string;
-    riskCount: number;
-    appliedRiskCount: number;
-  }>;
+  photoMeta: SavedPhotoSnapshot[];
 }
 
-export type StudioChannelTab = 'press-release' | 'homepage-news' | 'parent-sns';
+export interface AnnualReportDraft {
+  schoolName: string;
+  educationOffice: string;
+  academicYear: string;
+  reportTitle: string;
+  executiveSummary: string;
+  featuredPrograms: Array<{
+    eventDate: string;
+    programTitle: string;
+    keyActivities: string;
+    outcomes: string;
+  }>;
+  overallImpact: string;
+  nextYearPlan: string;
+}
+
+export type CardNewsTheme = 'editorial' | 'eco-green' | 'school-navy';
+export type CardNewsRatio = '4:5' | '1:1';
+
+export type StudioChannelTab =
+  | 'press-release'
+  | 'homepage-news'
+  | 'parent-sns'
+  | 'case-study'
+  | 'card-news';

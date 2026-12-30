@@ -1,20 +1,89 @@
-import JSZip from 'jszip';
-
 export interface ExtractedHwpxPlan {
   fileName: string;
   sectionCount: number;
   text: string;
   detectedTitle?: string;
+  detectedDate?: string;
+  detectedLocation?: string;
+  detectedParticipants?: string;
+}
+
+/**
+ * Locally extracts event metadata fields (date, location, participants) from Korean plan text.
+ */
+export function extractEventMetadataFromPlanText(text: string): {
+  detectedTitle?: string;
+  detectedDate?: string;
+  detectedLocation?: string;
+  detectedParticipants?: string;
+} {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  const detectedTitle = lines.find(
+    (line) =>
+      line.length >= 4 &&
+      line.length <= 80 &&
+      !/^(?:1\.|가\.|일시|장소|대상|목적|추진|개요)/.test(line),
+  );
+
+  let detectedDate: string | undefined;
+  let detectedLocation: string | undefined;
+  let detectedParticipants: string | undefined;
+
+  for (const line of lines) {
+    // Combined "일시 및 장소: 2026. 10. 15.(목) ... / 본교 생태 텃밭"
+    const combinedMatch = line.match(/(?:일시\s*(?:및|\/)\s*장소)\s*[:：]\s*(.+)/);
+    if (combinedMatch) {
+      const parts = combinedMatch[1].split('/').map((s) => s.trim());
+      if (!detectedDate && parts[0]) detectedDate = parts[0];
+      if (!detectedLocation && parts[1]) detectedLocation = parts[1];
+      continue;
+    }
+
+    if (!detectedDate) {
+      const dateMatch = line.match(/(?:일\s*시|날\s*짜|기\s*간)\s*[:：]\s*(.+)/);
+      if (dateMatch) {
+        detectedDate = dateMatch[1].trim();
+        continue;
+      }
+    }
+
+    if (!detectedLocation) {
+      const locMatch = line.match(/(?:장\s*소|운영\s*장소)\s*[:：]\s*(.+)/);
+      if (locMatch) {
+        detectedLocation = locMatch[1].trim();
+        continue;
+      }
+    }
+
+    if (!detectedParticipants) {
+      const partMatch = line.match(/(?:대\s*상|참여\s*대상|참가\s*인원|인\s*원)\s*[:：]\s*(.+)/);
+      if (partMatch) {
+        detectedParticipants = partMatch[1].trim();
+      }
+    }
+  }
+
+  return {
+    detectedTitle,
+    detectedDate,
+    detectedLocation,
+    detectedParticipants,
+  };
 }
 
 /**
  * Extract readable plain text (paragraphs & tables) from a Korean .hwpx (OWPML ZIP) document.
- * Runs 100% locally in the browser using JSZip.
+ * Dynamically imports JSZip to keep initial app bundle lightweight.
  */
 export async function extractTextFromHwpxBuffer(
   buffer: ArrayBuffer | Uint8Array,
   fileName = 'plan.hwpx',
 ): Promise<ExtractedHwpxPlan> {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(buffer);
 
   const sectionPaths = Object.keys(zip.files)
@@ -41,13 +110,14 @@ export async function extractTextFromHwpxBuffer(
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
-  const detectedTitle = cleaned.find((line) => line.length >= 4 && line.length <= 80);
+  const text = cleaned.join('\n');
+  const meta = extractEventMetadataFromPlanText(text);
 
   return {
     fileName,
     sectionCount: sectionPaths.length,
-    text: cleaned.join('\n'),
-    detectedTitle,
+    text,
+    ...meta,
   };
 }
 
@@ -71,28 +141,12 @@ export function parseOwpmlSectionXml(xml: string): string[] {
         );
         const lines: string[] = [];
         for (const p of paragraphs) {
-          // Skip nested paragraphs inside tables if parent already visited? No, walk direct text nodes of <hp:t> owned by this <hp:p>
           const textParts: string[] = [];
-          const descendants = Array.from(p.getElementsByTagName('*'));
-          for (const node of descendants) {
-            if (node.localName === 't' && node.closest('p, hp\\:p') === p) {
-              if (node.textContent) textParts.push(node.textContent);
-            } else if (node.localName === 't') {
-              // Check direct parent <hp:run> whose parent is p
-              const runParent = node.parentElement?.parentElement;
-              if (runParent === p && node.textContent) {
-                textParts.push(node.textContent);
-              }
-            }
-          }
-          // Fallback if closest() didn't match namespaced hp:p
-          if (textParts.length === 0) {
-            for (const child of Array.from(p.children)) {
-              if (child.localName === 'run') {
-                for (const runChild of Array.from(child.children)) {
-                  if (runChild.localName === 't' && runChild.textContent) {
-                    textParts.push(runChild.textContent);
-                  }
+          for (const child of Array.from(p.children)) {
+            if (child.localName === 'run') {
+              for (const runChild of Array.from(child.children)) {
+                if (runChild.localName === 't' && runChild.textContent) {
+                  textParts.push(runChild.textContent);
                 }
               }
             }
@@ -107,7 +161,6 @@ export function parseOwpmlSectionXml(xml: string): string[] {
     }
   }
 
-  // Regex fallback for non-DOM environments or malformed XML
   const lines: string[] = [];
   const pMatches = xml.match(/<(?:hp:)?p\b[^>]*>[\s\S]*?<\/(?:hp:)?p>/g) ?? [];
   for (const pBlock of pMatches) {

@@ -6,6 +6,7 @@ import {
   Info,
   ScanSearch,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -45,6 +46,7 @@ export function EventInputPanel({
 }: EventInputPanelProps) {
   const planFileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
 
   const handlePhotoDrop = (e: React.DragEvent) => {
@@ -97,7 +99,9 @@ export function EventInputPanel({
             <span className="flex items-center gap-2 font-semibold">
               <FileCheck2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               첨부됨: {eventInput.planFileName}
-              {eventInput.pdfBase64 ? ' (PDF 멀티모달 직접 분석)' : ' (로컬 HWPX/텍스트 추출 완료)'}
+              {eventInput.pdfBase64
+                ? ' (PDF 멀티모달 직접 분석)'
+                : ' (로컬 추출 + 일시·장소·대상 자동 채움 완료)'}
             </span>
             <button
               type="button"
@@ -142,7 +146,7 @@ export function EventInputPanel({
                 value={eventInput.eventDate}
                 onChange={(e) => onChangeEventInput({ ...eventInput, eventDate: e.target.value })}
                 placeholder="예: 2026. 10. 15.(목)"
-                className="w-full rounded-lg border border-[#D4CFC3] bg-white px-3.5 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D4CFC3] bg-white px-3.5 py-2.5 text-sm"
               />
             </div>
 
@@ -158,7 +162,7 @@ export function EventInputPanel({
                   onChangeEventInput({ ...eventInput, eventLocation: e.target.value })
                 }
                 placeholder="예: 본교 생태 텃밭 및 다목적실"
-                className="w-full rounded-lg border border-[#D4CFC3] bg-white px-3.5 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D4CFC3] bg-white px-3.5 py-2.5 text-sm"
               />
             </div>
 
@@ -174,7 +178,7 @@ export function EventInputPanel({
                   onChangeEventInput({ ...eventInput, targetParticipants: e.target.value })
                 }
                 placeholder="예: 5학년 학생 112명 및 교직원 (미입력 시 AI가 인원 수를 임의로 지어내지 않음)"
-                className="w-full rounded-lg border border-[#D4CFC3] bg-white px-3.5 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D4CFC3] bg-white px-3.5 py-2.5 text-sm"
               />
             </div>
           </div>
@@ -188,7 +192,7 @@ export function EventInputPanel({
               rows={5}
               value={eventInput.planText}
               onChange={(e) => onChangeEventInput({ ...eventInput, planText: e.target.value })}
-              placeholder=".hwpx 계획서를 올리면 본문이 자동 추출됩니다. 행정 개조식(~하고자 함) 그대로 붙여넣어도 기사체로 자연스럽게 변환합니다."
+              placeholder=".hwpx 계획서를 올리면 본문과 일시·장소·대상이 자동 채워집니다. 행정 개조식(~하고자 함) 그대로 붙여넣어도 기사체로 변환합니다."
               className="w-full rounded-lg border border-[#D4CFC3] bg-white px-3.5 py-2.5 text-sm leading-relaxed"
             />
           </div>
@@ -245,11 +249,10 @@ export function EventInputPanel({
           </div>
 
           <div className="mb-4 rounded-xl border border-[#F59E0B]/40 bg-[#FFFBEB] p-3 text-xs leading-relaxed text-[#92400E]">
-            <p className="font-bold">초상권·개인정보 사전 보호 가드</p>
+            <p className="font-bold">초상권·개인정보 &amp; EXIF 위치정보 사전 보호</p>
             <p className="mt-0.5">
-              업로드한 사진은 1600px로 자동 최적화되며, Stage 1에서{' '}
-              <strong>명찰·학급 명렬표·차량 번호판·정면 근접 얼굴</strong>을 확대(Zoom &amp;
-              Inspect) 점검해 로컬 모자이크 편집기로 연결합니다.
+              업로드 즉시 EXIF GPS 정보가 자동 제거되며, Stage 1에서{' '}
+              <strong>명찰·명렬표·번호판·근접 얼굴</strong>을 병렬 Zoom 점검해 모자이크·타원 블러·스티커 편집기로 연결합니다.
             </p>
           </div>
 
@@ -258,6 +261,19 @@ export function EventInputPanel({
             type="file"
             accept="image/*"
             multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                void onUploadPhotos(e.target.files);
+              }
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
@@ -282,18 +298,28 @@ export function EventInputPanel({
           >
             <Upload className="mb-2 h-7 w-7 text-[#1E3A5F]" aria-hidden="true" />
             <p className="text-sm font-bold text-[#1A1D23]">행사 현장 사진 1~6장을 끌어다 놓으세요</p>
-            <p className="mt-1 text-xs text-[#64748B]">JPG, PNG, WebP 지원 · 브라우저 로컬 1600px 압축</p>
-            <button
-              type="button"
-              onClick={() => photoInputRef.current?.click()}
-              disabled={photos.length >= 6}
-              className="mt-3 rounded-lg border border-[#1E3A5F] bg-white px-4 py-1.5 text-xs font-bold text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white disabled:opacity-40"
-            >
-              사진 파일 선택
-            </button>
+            <p className="mt-1 text-xs text-[#64748B]">JPG, PNG, WebP · 1600px 자동 최적화 &amp; EXIF 삭제</p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={photos.length >= 6}
+                className="rounded-lg border border-[#1E3A5F] bg-white px-4 py-1.5 text-xs font-bold text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white disabled:opacity-40"
+              >
+                사진 파일 선택
+              </button>
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                disabled={photos.length >= 6}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#0F6E6E]/40 bg-[#F0FDFA] px-3 py-1.5 text-xs font-bold text-[#0F6E6E] hover:bg-[#CCFBF1] disabled:opacity-40"
+              >
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                현장 즉시 촬영
+              </button>
+            </div>
           </div>
 
-          {/* Photo Thumbnail Grid */}
           {photos.length > 0 && (
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {photos.map((photo, idx) => (
@@ -330,7 +356,6 @@ export function EventInputPanel({
             </div>
           )}
 
-          {/* Action Buttons */}
           <div className="mt-auto space-y-2.5 pt-5">
             {!hasApiKey && (
               <button
@@ -350,7 +375,7 @@ export function EventInputPanel({
             >
               <ScanSearch className="h-4 w-4" aria-hidden="true" />
               {isAuditing
-                ? 'AI 초상권·명찰 Zoom 점검 중...'
+                ? 'AI 초상권·명찰 병렬 Zoom 점검 중...'
                 : 'Stage 1: AI 초상권·개인정보 확대 점검 시작'}
             </button>
 
@@ -361,7 +386,7 @@ export function EventInputPanel({
                 onClick={onGoManualPhotoStep}
                 className="rounded-xl border border-[#D4CFC3] bg-white px-3 py-2.5 text-xs font-bold text-[#334155] hover:bg-[#F5F3EE] disabled:opacity-40"
               >
-                수동 모자이크 편집기로
+                수동 가림 편집기로
               </button>
               <button
                 type="button"

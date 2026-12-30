@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Building2, CheckCircle2, Eye, EyeOff, KeyRound, ShieldAlert, X } from 'lucide-react';
+import { TEMPLATE_PRESET_META } from '../services/export/templates/pressSectionXml';
 import { validateSchoolContactPhone } from '../services/parsers/contactPiiGuard';
-import type { SchoolPressProfile } from '../types/pressKit';
+import type { PressReleaseTemplatePreset, SchoolPressProfile } from '../types/pressKit';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -288,6 +289,30 @@ export function SettingsDialog({
               placeholder="예: 배움과 나눔으로 함께 성장하는 행복한 학교"
               className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
             />
+          </div>
+
+          <div>
+            <label htmlFor="default-preset" className="mb-1 block text-xs font-semibold text-[#374151]">
+              기본 교육청 보도자료 서식 프리셋
+            </label>
+            <select
+              id="default-preset"
+              name="defaultTemplatePreset"
+              value={draftProfile.defaultTemplatePreset ?? 'standard'}
+              onChange={(e) =>
+                setDraftProfile({
+                  ...draftProfile,
+                  defaultTemplatePreset: e.target.value as PressReleaseTemplatePreset,
+                })
+              }
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+            >
+              {(Object.keys(TEMPLATE_PRESET_META) as PressReleaseTemplatePreset[]).map((key) => (
+                <option key={key} value={key}>
+                  {TEMPLATE_PRESET_META[key].label}
+                </option>
+              ))}
+            </select>
           </div>
         </fieldset>
 

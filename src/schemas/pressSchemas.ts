@@ -30,6 +30,20 @@ export const photoAuditZodSchema = z.object({
 
 export type PhotoAuditResult = z.infer<typeof photoAuditZodSchema>;
 
+export const caseStudyZodSchema = z.object({
+  title: z.string().min(1),
+  subtitle: z.string().min(1),
+  background: z.string().min(1),
+  processSteps: z.array(
+    z.object({
+      phase: z.string().min(1),
+      description: z.string().min(1),
+    }),
+  ),
+  studentGrowth: z.string().min(1),
+  outcomesAndSuggestions: z.string().min(1),
+});
+
 export const pressKitPackageZodSchema = z.object({
   factCheckNotes: z.array(z.string()),
   pressRelease: z.object({
@@ -78,9 +92,53 @@ export const pressKitPackageZodSchema = z.object({
     snsCaption: z.string().min(1),
     hashtags: z.array(z.string()),
   }),
+  caseStudy: caseStudyZodSchema,
 });
 
 export type PressKitPackageRaw = z.infer<typeof pressKitPackageZodSchema>;
+
+export const headlineSuggestionsZodSchema = z.object({
+  suggestions: z.array(
+    z.object({
+      style: z.enum(['impact', 'educational', 'student']),
+      styleLabel: z.string().min(1),
+      headline: z.string().min(1),
+      subheadline: z.string().min(1),
+    }),
+  ),
+});
+
+export const rewriteResultZodSchema = z.object({
+  rewrittenText: z.string().min(1),
+  changeSummary: z.string(),
+});
+
+export const translatedNoticeZodSchema = z.object({
+  translations: z.array(
+    z.object({
+      lang: z.enum(['en', 'zh', 'vi', 'ja', 'ru']),
+      languageLabel: z.string().min(1),
+      title: z.string().min(1),
+      body: z.string().min(1),
+    }),
+  ),
+});
+
+export const annualReportZodSchema = z.object({
+  academicYear: z.string().min(1),
+  reportTitle: z.string().min(1),
+  executiveSummary: z.string().min(1),
+  featuredPrograms: z.array(
+    z.object({
+      eventDate: z.string().min(1),
+      programTitle: z.string().min(1),
+      keyActivities: z.string().min(1),
+      outcomes: z.string().min(1),
+    }),
+  ),
+  overallImpact: z.string().min(1),
+  nextYearPlan: z.string().min(1),
+});
 
 /**
  * JSON Schema passed to Gemini Interactions API Stage 1 response_format
@@ -138,7 +196,7 @@ export const photoAuditJsonSchema = {
     },
     captionDraft: {
       type: 'string',
-      description: '보도자료 붙임 사진용 간결한 캡션 초안 (예: 학생들이 생태 텃밭에서 모종을 심고 있다.)',
+      description: '보도자료 붙임 사진용 간결한 캡션 초안',
     },
   },
   required: ['privacyRisks', 'sceneSummary', 'altText', 'captionDraft'],
@@ -146,58 +204,36 @@ export const photoAuditJsonSchema = {
 
 /**
  * JSON Schema passed to Gemini Interactions API Stage 2 response_format
+ * Now includes 4th channel: caseStudy (교육청 우수사례 원고)
  */
 export const pressKitPackageJsonSchema = {
   type: 'object',
   properties: {
     factCheckNotes: {
       type: 'array',
-      description:
-        '입력 자료에서 확인되지 않아 공란/플레이스홀더로 남겨두었거나 교사가 배포 전 확인해야 할 사실 체크 포인트',
+      description: '배포 전 교사가 확인해야 할 사실 체크 포인트',
       items: { type: 'string' },
     },
     pressRelease: {
       type: 'object',
       properties: {
-        releaseDate: {
-          type: 'string',
-          description: '보도자료 배포일 표기 (예: 2026. 10. 15.(목))',
-        },
-        headline: {
-          type: 'string',
-          description: '교육청·언론사 표준 보도자료 메인 제목 (임팩트 있는 기사체, 35자 내외)',
-        },
-        subheadline: {
-          type: 'string',
-          description: '부제 (핵심 활동 및 교육적 의의 요약, 1문장)',
-        },
-        leadParagraph: {
-          type: 'string',
-          description: '육하원칙에 따라 행사 핵심을 압축한 리드 문단 (2~3문장)',
-        },
+        releaseDate: { type: 'string' },
+        headline: { type: 'string' },
+        subheadline: { type: 'string' },
+        leadParagraph: { type: 'string' },
         bodySections: {
           type: 'array',
-          description: '□ 핵심 내용과 ○ 세부 활동으로 구성된 보도자료 본문 섹션 (2~3개)',
           items: {
             type: 'object',
             properties: {
-              heading: {
-                type: 'string',
-                description: '소제목 (□ 기호 없이 핵심 문구만 작성)',
-              },
-              bullets: {
-                type: 'array',
-                items: { type: 'string' },
-                description: '세부 활동 설명 문장 (○ 기호 없이 작성)',
-              },
+              heading: { type: 'string' },
+              bullets: { type: 'array', items: { type: 'string' } },
             },
             required: ['heading', 'bullets'],
           },
         },
         quotes: {
           type: 'array',
-          description:
-            '교사가 입력한 실제 소감 키워드 기반 인용문. 미입력 시 허구 창작 금지 및 [학교장/참여 학생 소감 입력란] 플레이스홀더 사용',
           items: {
             type: 'object',
             properties: {
@@ -208,10 +244,7 @@ export const pressKitPackageJsonSchema = {
             required: ['speaker', 'quote', 'isPlaceholder'],
           },
         },
-        closingNote: {
-          type: 'string',
-          description: '향후 계획 또는 교육적 기대효과 마무리 1문단',
-        },
+        closingNote: { type: 'string' },
         photoCaptions: {
           type: 'array',
           items: {
@@ -239,13 +272,9 @@ export const pressKitPackageJsonSchema = {
     homepageNews: {
       type: 'object',
       properties: {
-        title: { type: 'string', description: '학교 홈페이지 포토뉴스 게시글 제목' },
-        summary: { type: 'string', description: '목록 미리보기용 1~2문장 요약' },
-        bodyParagraphs: {
-          type: 'array',
-          items: { type: 'string' },
-          description: '학생·학부모가 읽기 편한 따뜻하고 명료한 포토뉴스 본문 문단 (2~4문단)',
-        },
+        title: { type: 'string' },
+        summary: { type: 'string' },
+        bodyParagraphs: { type: 'array', items: { type: 'string' } },
         photoBlocks: {
           type: 'array',
           items: {
@@ -258,35 +287,133 @@ export const pressKitPackageJsonSchema = {
             required: ['photoId', 'caption', 'altText'],
           },
         },
-        tags: {
-          type: 'array',
-          items: { type: 'string' },
-        },
+        tags: { type: 'array', items: { type: 'string' } },
       },
       required: ['title', 'summary', 'bodyParagraphs', 'photoBlocks', 'tags'],
     },
     parentSns: {
       type: 'object',
       properties: {
-        hiclassTitle: {
-          type: 'string',
-          description: '하이클래스/e알리미 학부모 알림장 제목',
-        },
-        hiclassBody: {
-          type: 'string',
-          description: '학부모님께 전하는 정중하고 따뜻한 알림장 안내 문구',
-        },
-        snsCaption: {
-          type: 'string',
-          description: '학교 공식 인스타그램/블로그/SNS용 짧고 경쾌한 홍보 문구',
-        },
-        hashtags: {
-          type: 'array',
-          items: { type: 'string' },
-        },
+        hiclassTitle: { type: 'string' },
+        hiclassBody: { type: 'string' },
+        snsCaption: { type: 'string' },
+        hashtags: { type: 'array', items: { type: 'string' } },
       },
       required: ['hiclassTitle', 'hiclassBody', 'snsCaption', 'hashtags'],
     },
+    caseStudy: {
+      type: 'object',
+      description: '교육청 우수사례 공모전·장학자료·학교소식지용 심층 사례 원고 (1,200~1,600자 수준)',
+      properties: {
+        title: { type: 'string' },
+        subtitle: { type: 'string' },
+        background: { type: 'string', description: '추진 배경 및 교육적 필요성' },
+        processSteps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              phase: { type: 'string', description: '단계명 (예: 1단계 준비·설계)' },
+              description: { type: 'string' },
+            },
+            required: ['phase', 'description'],
+          },
+        },
+        studentGrowth: { type: 'string', description: '학생 배움과 변화 (사실 기반 서술)' },
+        outcomesAndSuggestions: { type: 'string', description: '운영 성과 및 향후 확산 제언' },
+      },
+      required: [
+        'title',
+        'subtitle',
+        'background',
+        'processSteps',
+        'studentGrowth',
+        'outcomesAndSuggestions',
+      ],
+    },
   },
-  required: ['factCheckNotes', 'pressRelease', 'homepageNews', 'parentSns'],
+  required: ['factCheckNotes', 'pressRelease', 'homepageNews', 'parentSns', 'caseStudy'],
+} as const;
+
+export const headlineSuggestionsJsonSchema = {
+  type: 'object',
+  properties: {
+    suggestions: {
+      type: 'array',
+      minItems: 3,
+      maxItems: 3,
+      items: {
+        type: 'object',
+        properties: {
+          style: { type: 'string', enum: ['impact', 'educational', 'student'] },
+          styleLabel: { type: 'string' },
+          headline: { type: 'string' },
+          subheadline: { type: 'string' },
+        },
+        required: ['style', 'styleLabel', 'headline', 'subheadline'],
+      },
+    },
+  },
+  required: ['suggestions'],
+} as const;
+
+export const rewriteResultJsonSchema = {
+  type: 'object',
+  properties: {
+    rewrittenText: { type: 'string' },
+    changeSummary: { type: 'string' },
+  },
+  required: ['rewrittenText', 'changeSummary'],
+} as const;
+
+export const translatedNoticeJsonSchema = {
+  type: 'object',
+  properties: {
+    translations: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          lang: { type: 'string', enum: ['en', 'zh', 'vi', 'ja', 'ru'] },
+          languageLabel: { type: 'string' },
+          title: { type: 'string' },
+          body: { type: 'string' },
+        },
+        required: ['lang', 'languageLabel', 'title', 'body'],
+      },
+    },
+  },
+  required: ['translations'],
+} as const;
+
+export const annualReportJsonSchema = {
+  type: 'object',
+  properties: {
+    academicYear: { type: 'string' },
+    reportTitle: { type: 'string' },
+    executiveSummary: { type: 'string' },
+    featuredPrograms: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          eventDate: { type: 'string' },
+          programTitle: { type: 'string' },
+          keyActivities: { type: 'string' },
+          outcomes: { type: 'string' },
+        },
+        required: ['eventDate', 'programTitle', 'keyActivities', 'outcomes'],
+      },
+    },
+    overallImpact: { type: 'string' },
+    nextYearPlan: { type: 'string' },
+  },
+  required: [
+    'academicYear',
+    'reportTitle',
+    'executiveSummary',
+    'featuredPrograms',
+    'overallImpact',
+    'nextYearPlan',
+  ],
 } as const;
