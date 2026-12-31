@@ -45,8 +45,28 @@ async function run() {
 
     await page.goto(PREVIEW_URL, { waitUntil: 'networkidle' });
 
-    // 1. Verify Voice Interview Recorder present in Step 1
+    // 1. Verify Voice Interview Recorder & Settings modal (API key guide link + Test button)
     await page.getByText('현장 소감 음성 녹음·전사').waitFor();
+    await page.getByRole('button', { name: /API 키 설정 필요|브랜드 · API 키/ }).click();
+    const issueLink = page.getByRole('link', { name: /Gemini API 키 발급받기/ });
+    await issueLink.waitFor();
+    const href = await issueLink.getAttribute('href');
+    if (href !== 'https://aistudio.google.com/apikey') {
+      throw new Error(`Unexpected API key guide href: ${href}`);
+    }
+    const testBtn = page.getByRole('button', { name: '연결 테스트' });
+    if (!(await testBtn.isDisabled())) {
+      throw new Error('Expected 연결 테스트 button disabled when API key is empty');
+    }
+    await page.getByLabel(/Gemini API Key/).fill('AIzaSyTestKeySample12345');
+    if (await testBtn.isDisabled()) {
+      throw new Error('Expected 연결 테스트 button enabled after typing an API key');
+    }
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: join(SCREENSHOT_DIR, 'v3-settings-apikey.png') });
+    }
+    await page.getByLabel(/Gemini API Key/).fill('');
+    await page.getByRole('button', { name: '설정 창 닫기' }).click();
 
     // 2. Load Demo Scenario -> Step 2 Privacy Editor (Brightness boost, watermark, sticker)
     await page.getByRole('button', { name: '체험 샘플 불러오기' }).click();

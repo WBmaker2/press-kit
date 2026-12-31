@@ -3,16 +3,24 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   ImagePlus,
   KeyRound,
+  Loader2,
   Palette,
+  PlugZap,
   ShieldAlert,
   Trash2,
   X,
 } from 'lucide-react';
 import { TEMPLATE_PRESET_META } from '../services/export/templates/pressSectionXml';
+import {
+  GEMINI_API_KEY_GUIDE_URL,
+  testGeminiApiKey,
+  type ApiKeyTestResult,
+} from '../services/gemini/geminiClient';
 import { compressSchoolLogoFile } from '../services/image/photoMosaicEditor';
 import { validateSchoolContactPhone } from '../services/parsers/contactPiiGuard';
 import type { PressReleaseTemplatePreset, SchoolPressProfile } from '../types/pressKit';
@@ -45,10 +53,13 @@ export function SettingsDialog({
   const [showKey, setShowKey] = useState(false);
   const [draftProfile, setDraftProfile] = useState<SchoolPressProfile>(profile);
   const [savedToast, setSavedToast] = useState(false);
+  const [isTestingKey, setIsTestingKey] = useState(false);
+  const [keyTestResult, setKeyTestResult] = useState<ApiKeyTestResult | null>(null);
 
   useEffect(() => {
     setDraftKey(apiKey);
     setDraftProfile(profile);
+    setKeyTestResult(null);
   }, [apiKey, profile, open]);
 
   useEffect(() => {
@@ -66,6 +77,17 @@ export function SettingsDialog({
       setDraftProfile((prev) => ({ ...prev, logoDataUrl: dataUrl }));
     } catch {
       // ignore invalid image
+    }
+  };
+
+  const handleTestApiKey = async () => {
+    setIsTestingKey(true);
+    setKeyTestResult(null);
+    try {
+      const result = await testGeminiApiKey(draftKey);
+      setKeyTestResult(result);
+    } finally {
+      setIsTestingKey(false);
     }
   };
 
@@ -115,27 +137,46 @@ export function SettingsDialog({
 
       <form onSubmit={handleSubmit} className="space-y-5 overflow-y-auto px-6 py-5">
         {/* Gemini API Key Section */}
-        <fieldset className="space-y-2.5 rounded-xl border border-[#E5E1D6] bg-[#FAF9F5] p-4">
+        <fieldset className="space-y-3 rounded-xl border border-[#E5E1D6] bg-[#FAF9F5] p-4">
           <legend className="flex items-center gap-1.5 px-1 text-sm font-bold text-[#1E3A5F]">
             <KeyRound className="h-4 w-4" aria-hidden="true" />
             Google AI Studio 무료 API 키 (BYOK)
           </legend>
-          <div className="space-y-1.5">
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs">
+            <span className="text-[#475569]">
+              API 키가 없으신가요? Google 계정으로 1분 만에 무료 발급받을 수 있습니다.
+            </span>
+            <a
+              href={GEMINI_API_KEY_GUIDE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#EDF2F7] px-2.5 py-1 font-bold text-[#1E3A5F] transition hover:bg-[#DCE6F2]"
+            >
+              Gemini API 키 발급받기
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>
+
+          <div className="space-y-2">
             <label htmlFor="gemini-api-key" className="block text-xs font-semibold text-[#374151]">
               Gemini API Key (<code className="rounded bg-white px-1 py-0.5 text-[11px]">gemini-3.5-flash-lite</code>)
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 id="gemini-api-key"
                 name="apiKey"
                 type={showKey ? 'text' : 'password'}
                 value={draftKey}
-                onChange={(e) => setDraftKey(e.target.value)}
+                onChange={(e) => {
+                  setDraftKey(e.target.value);
+                  setKeyTestResult(null);
+                }}
                 placeholder="AIzaSy... 형태의 Google AI Studio 키 입력"
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                className="flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#1A1D23]"
+                className="min-w-[220px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#1A1D23]"
               />
               <button
                 type="button"
@@ -144,10 +185,42 @@ export function SettingsDialog({
                 onClick={() => setShowKey((prev) => !prev)}
                 className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9]"
               >
-                {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                 {showKey ? '숨김' : '보기'}
               </button>
+              <button
+                type="button"
+                disabled={isTestingKey || !draftKey.trim()}
+                onClick={() => void handleTestApiKey()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F6E6E]/40 bg-[#F0FDFA] px-3 py-2 text-xs font-bold text-[#0F6E6E] transition hover:bg-[#CCFBF1] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {isTestingKey ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {isTestingKey ? '테스트 중...' : '연결 테스트'}
+              </button>
             </div>
+
+            {keyTestResult && (
+              <div
+                role={keyTestResult.ok ? 'status' : 'alert'}
+                aria-live="polite"
+                className={`flex items-start gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold ${
+                  keyTestResult.ok
+                    ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]'
+                    : 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'
+                }`}
+              >
+                {keyTestResult.ok ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
+                )}
+                <span>{keyTestResult.message}</span>
+              </div>
+            )}
           </div>
         </fieldset>
 

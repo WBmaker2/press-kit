@@ -1,6 +1,14 @@
 import type { GoogleGenAI } from '@google/genai';
 
 export const GEMINI_PRESS_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_API_KEY_GUIDE_URL = 'https://aistudio.google.com/apikey';
+
+export interface ApiKeyTestResult {
+  ok: boolean;
+  model: string;
+  latencyMs: number;
+  message: string;
+}
 
 /**
  * Dynamically imports @google/genai so the heavy SDK chunk is only fetched when AI is invoked.
@@ -12,6 +20,52 @@ export async function createGeminiClient(apiKey: string): Promise<GoogleGenAI> {
   }
   const { GoogleGenAI: GenAICtor } = await import('@google/genai');
   return new GenAICtor({ apiKey: trimmed });
+}
+
+/**
+ * Performs a lightweight live connectivity check against gemini-3.5-flash-lite.
+ */
+export async function testGeminiApiKey(apiKey: string): Promise<ApiKeyTestResult> {
+  const trimmed = apiKey.trim();
+  const startedAt = performance.now();
+
+  if (!trimmed) {
+    return {
+      ok: false,
+      model: GEMINI_PRESS_MODEL,
+      latencyMs: 0,
+      message: '테스트할 API 키를 먼저 입력해주세요.',
+    };
+  }
+
+  try {
+    const ai = await createGeminiClient(trimmed);
+    const response = await ai.interactions.create({
+      model: GEMINI_PRESS_MODEL,
+      store: false,
+      input: 'Reply with OK only.',
+      generation_config: {
+        thinking_level: 'minimal',
+      },
+    });
+    const latencyMs = Math.round(performance.now() - startedAt);
+    const hasOutput = Boolean(response.output_text?.trim() || response.id);
+    return {
+      ok: hasOutput,
+      model: GEMINI_PRESS_MODEL,
+      latencyMs,
+      message: hasOutput
+        ? `연결 성공! ${GEMINI_PRESS_MODEL} 모델 응답을 확인했습니다 (${latencyMs}ms).`
+        : '응답이 비어 있습니다. 잠시 후 다시 시도해주세요.',
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      model: GEMINI_PRESS_MODEL,
+      latencyMs: Math.round(performance.now() - startedAt),
+      message: formatGeminiError(error),
+    };
+  }
 }
 
 export function formatGeminiError(error: unknown): string {
